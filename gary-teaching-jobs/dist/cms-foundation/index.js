@@ -37,7 +37,7 @@ export function mountCms(root, options) {
   const dirty = () => !!draft && (JSON.stringify(draft) !== baseline || [...referenceDrafts.values()].some(value => ['title_en', 'title_vi', 'summary_en', 'summary_vi'].some(key => String(value[key] || '').trim())));
   const date = value => { try { return value ? new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—'; } catch { return '—'; } };
   const disabled = value => value ? ' disabled' : '';
-  const buttonVariants = { edit: 'edit', publish: 'publish', archive: 'archive', withdraw: 'archive', restore: 'restore', delete: 'danger' };
+  const buttonVariants = { edit: 'edit', publish: 'publish', archive: 'archive', withdraw: 'withdraw', restore: 'restore', delete: 'danger' };
   const button = (action, text, extra = '', off = false, icon) => {
     const variant = buttonVariants[action];
     const name = escape(text);

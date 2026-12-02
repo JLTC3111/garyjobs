@@ -1,13 +1,22 @@
 /* Semantic action colors take precedence over generic button themes. */
+
 :root {
   --action-white: #fff;
   --action-green: #168642;
   --action-green-hover: #15803d;
   --action-blue: #2563eb;
   --action-blue-hover: #1d4ed8;
-  --action-archive-tint: #fff7ed;
-  --action-archive-ink: #92400e;
-  --action-archive-border: #b45309;
+
+  --action-archive-tint: #f1f5f9;
+  --action-archive-ink: #475569;
+  --action-archive-border: #94a3b8;
+  --action-archive-hover: #475569;
+
+  --action-withdraw-tint: #fff7ed;
+  --action-withdraw-ink: #92400e;
+  --action-withdraw-border: #b45309;
+  --action-withdraw-hover: #a16207;
+
   --action-amber-hover: #b45309;
   --action-neutral-ink: #334155;
   --action-neutral-border: #64748b;
@@ -21,10 +30,21 @@
   --action-teal: #0f766e;
   --action-teal-hover: #115e59;
 }
+
+
 html[data-jobs-theme="dark"] {
-  --action-archive-tint: #392819;
-  --action-archive-ink: #fed7aa;
-  --action-archive-border: #d68f49;
+  /* Archive — Slate */
+  --action-archive-tint: #293344;
+  --action-archive-ink: #cbd5e1;
+  --action-archive-border: #64748b;
+  --action-archive-hover: #475569;
+
+  /* Withdraw — Amber */
+  --action-withdraw-tint: #392819;
+  --action-withdraw-ink: #fed7aa;
+  --action-withdraw-border: #d68f49;
+  --action-withdraw-hover: #a16207;
+
   --action-neutral-ink: #e2e8f0;
   --action-neutral-border: #94a3b8;
   --action-neutral-hover: #334155;
@@ -32,6 +52,7 @@ html[data-jobs-theme="dark"] {
   --action-danger-ink: #fecaca;
   --action-danger-border: #f87171;
 }
+
 
 :is([data-button-variant="save"], [data-button-variant="publish"], [data-button-variant="confirm"]) {
   --action-fill: var(--action-green);
@@ -45,7 +66,14 @@ html[data-jobs-theme="dark"] {
   --action-fill: var(--action-archive-tint);
   --action-ink: var(--action-archive-ink);
   --action-border: var(--action-archive-border);
-  --action-hover: var(--action-amber-hover);
+  --action-hover: var(--action-archive-hover);
+}
+
+[data-button-variant="withdraw"] {
+  --action-fill: var(--action-withdraw-tint);
+  --action-ink: var(--action-withdraw-ink);
+  --action-border: var(--action-withdraw-border);
+  --action-hover: var(--action-withdraw-hover);
 }
 :is([data-button-variant="edit"], [data-button-variant="view"], [data-button-variant="cancel"]) {
   --action-fill: transparent;
