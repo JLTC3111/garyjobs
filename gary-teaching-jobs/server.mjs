@@ -13,7 +13,7 @@ const server = createServer(async (req, res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (pathname === '/' || pathname === '/sitemap.xml') { await discovery(req,res); return; }
-    if (/^\/jobs\/[^/]+\/?$/.test(pathname)) { await vacancy(req, res); return; }
+    if (pathname === '/api/vacancy' || /^\/jobs\/[^/]+\/?$/.test(pathname)) { await vacancy(req, res); return; }
     const path = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!path.startsWith(root.endsWith(sep) ? root : root + sep)) { res.writeHead(403).end(); return; }
     const info = await stat(path);

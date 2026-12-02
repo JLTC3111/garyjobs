@@ -87,9 +87,11 @@ export function createVacancyHandler(load = readPublishedVacancy) {
         if (row) status = 200;
       } catch { row = null; status = 503; }
     }
-    const headers = {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'};
+    const json = url.pathname === '/api/vacancy' && (req.query?.format ?? url.searchParams.get('format')) === 'json';
+    const type = json ? 'application/json' : 'text/html';
+    const headers = {'Content-Type':type+'; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'};
     if (status === 503) headers['Retry-After'] = '60';
-    const body = req.method === 'HEAD' ? undefined : renderVacancy(await shell, row, {slug, language, status});
+    const body = req.method === 'HEAD' ? undefined : json ? JSON.stringify(row) : renderVacancy(await shell, row, {slug, language, status});
     res.writeHead(status, headers).end(body);
   };
 }

@@ -1,4 +1,5 @@
 import {escapeText, signedPortrait} from './jobs-public-content.js';
+import {jobsConfig} from './jobs-config.js';
 
 export function publicTeacherProfiles(rows, backend) {
   const valid = [];
@@ -66,8 +67,8 @@ export function mountTeacherShowcase(doc, {read, backend}) {
   }};
 }
 
-if (typeof document !== 'undefined' && document.body?.classList.contains('jobs-public')) {
-  void import('./jobs-backend.js').then(({db})=>import('./jobs-config.js').then(({jobsConfig})=>{
+if (jobsConfig.teacherShowcaseEnabled && typeof document !== 'undefined' && document.body?.classList.contains('jobs-public')) {
+  void import('./jobs-backend.js').then(({db})=>{
     mountTeacherShowcase(document,{
       backend:jobsConfig.supabaseUrl,
       async read(){
@@ -76,5 +77,5 @@ if (typeof document !== 'undefined' && document.body?.classList.contains('jobs-p
         return result.data;
       }
     });
-  })).catch(()=>{});
+  }).catch(()=>{});
 }

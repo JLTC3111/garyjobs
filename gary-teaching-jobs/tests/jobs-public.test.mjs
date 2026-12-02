@@ -18,9 +18,10 @@ function signedInAuth(user=signedInUser){
   signOut:async()=>({error:null}),
  };
 }
-async function publicPage(result,{url='https://jobs.garyhome.vn/',auth={onAuthStateChange:callback=>callback('INITIAL_SESSION',null)},loadCapabilities=async()=>({}),loadPhoto,reducedMotion=false,storedStyle,loadCatalogue,shell}={}){
+async function publicPage(result,{url='https://jobs.garyhome.vn/',auth={onAuthStateChange:callback=>callback('INITIAL_SESSION',null)},loadCapabilities=async()=>({}),loadPhoto,reducedMotion=false,storedStyle,loadCatalogue,fetchVacancy,shell}={}){
  const dom=new JSDOM(shell??await readFile(new URL('../dist/index.html',import.meta.url),'utf8'),{url,runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;
+ if(fetchVacancy)w.fetch=fetchVacancy;
  if(storedStyle!==undefined)w.localStorage.setItem('gary-jobs-vacancy-style',JSON.stringify(storedStyle));
   bindFeedbackDom(dom.window);
 w.IntersectionObserver=class{observe(){}disconnect(){}};w.HTMLElement.prototype.scrollIntoView=function(){};w.scrollTo=()=>{};w.matchMedia=media=>({matches:reducedMotion&&media.includes("prefers-reduced-motion"),addEventListener(){},removeEventListener(){}});w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){if(this.open){this.open=false;this.dispatchEvent(new w.Event('close'));}};
@@ -603,6 +604,43 @@ test('backend failure on a vacancy URL offers a retry without opening a referenc
  }finally{dom.window.close();}
 });
 
+test('a vacancy card reads its current description on the same origin when catalogue refresh fails',async()=>{
+ for(const exists of [true,false]){
+  const previous={...records[3],slug:'new-vacancy',summary_en:'',body_en:'The previous vacancy description.'};
+  const published={...previous,body_en:'The newly published description.',data:{...previous.data,hours:null,flexible_hours:true}};
+  const requests=[];
+  let loads=0;
+  const handler=createVacancyHandler(async()=>exists?published:null);
+  const dom=await publicPage(null,{
+   url:'https://jobs.garyagency.com/',
+   loadCatalogue:async()=>{if(loads++)throw new Error('Catalogue request failed');return [previous];},
+   fetchVacancy:async(url,options)=>{
+    requests.push({url,options});
+    const res={writeHead(status,headers){Object.assign(this,{status,headers});return this;},end(body){this.body=body;}};
+    await handler({url,method:'GET'},res);
+    return {status:res.status,ok:res.status===200,json:async()=>JSON.parse(res.body)};
+   },
+  });
+  try{
+   const d=dom.window.document;
+   d.querySelector('#job-grid a[href="/jobs/new-vacancy"]').click();
+   await settle();
+   assert.equal(requests.length,1);
+   assert.equal(requests[0].url,'/api/vacancy?slug=new-vacancy&format=json');
+   assert.equal(requests[0].options.credentials,'omit');
+   assert.doesNotMatch(d.querySelector('#detail-dialog').textContent,/The previous vacancy description/);
+   if(exists){
+    assert.equal(d.querySelector('.vacancy-article .vacancy-copy').textContent,published.body_en);
+    assert.match(d.querySelector('.vacancy-hours').textContent,/Flexible Hours/);
+    assert.ok(d.querySelector('.vacancy-mobile-apply a'));
+   }else{
+    assert.match(d.querySelector('#dialog-title').textContent,/Vacancy unavailable/);
+    assert.equal(d.querySelector('.vacancy-mobile-apply'),null);
+   }
+  }finally{dom.window.close();}
+ }
+});
+
 test('opening or restoring a vacancy rechecks publication and removes stale application links',async()=>{
  let current=records,reads=0;
  const dom=await publicPage(null,{loadCatalogue:async()=>{reads++;return current;}});
@@ -717,6 +755,10 @@ test('local static request handler serves a direct vacancy URL and preserves sta
  async function request(url){const res={status:null,body:null,writeHead(status,headers){this.status=status;this.headers=headers;return this;},end(body){this.body=body;return this;}};await handler({url,method:'GET'},res);return res;}
  const vacancy=await request('/jobs/teacher?utm_source=test');assert.equal(vacancy.status,200);assert.match(vacancy.headers['Content-Type'],/text\/html/);assert.match(vacancy.body.toString(),/<base href="\/">/);
  assert.match(vacancy.body,/<h1>New teacher vacancy<\/h1>/);
+ const snapshot=await request('/api/vacancy?slug=teacher&format=json');
+ assert.equal(snapshot.status,200);assert.match(snapshot.headers['Content-Type'],/application\/json/);
+ assert.equal(snapshot.headers['Cache-Control'],'no-store');
+ assert.equal(JSON.parse(snapshot.body).body_en,records[3].body_en);
  assert.equal((await request('/jobs/unknown')).status,404);
  assert.equal((await request('/portal.html')).status,200);assert.equal((await request('/app.js')).status,200);assert.equal((await request('/assets/favicon-32.png')).status,200);
  assert.equal((await request('/jobs/teacher/private')).status,404);assert.equal((await request('/api/nonexistent')).status,404);

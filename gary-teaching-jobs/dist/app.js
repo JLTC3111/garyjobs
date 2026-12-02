@@ -7,6 +7,7 @@ import {createHoloBackground} from './jobs-hero-background.js';
 let managedRecords=null,backendReady=false,publicLoadState='loading',routeDialog=false;
 let catalogueStamp=null,catalogueFlight=null;
 let catalogueCheckedAt=0;
+let standaloneVacancySlug=null;
 const catalogueFreshnessMs=30_000;
 let defaultFaqMarkup='';
 let publicAuth={loading:true,user:null,failed:false};
@@ -395,8 +396,8 @@ function workHoursLabel(job, short = false) {
 }
 
 function renderJobs() {
-  const results = filteredJobs();
   const ready=publicLoadState==='ready',failed=publicLoadState==='failed';
+  const results = failed ? [] : filteredJobs();
   const visible = state.expanded ? results : results.slice(0,3);
   const labels = managedRecords ? [['all',t('All opportunities','Tất cả cơ hội')],...managedCategoryLabels(),['saved',t('Saved','Đã lưu')]] : [['all', t('All opportunities','Tất cả cơ hội')], ['public',t('Public schools','Trường công lập')], ['centers',t('Language centers','Trung tâm tiếng Anh')], ['saved', `${icon('bookmark')} ${t('Saved','Đã lưu')} <span>${state.saved.size}</span>`]];
   $('#job-tabs').innerHTML = labels.map(([id,label])=>`<button data-action="filter" data-id="${esc(id)}" class="job-tab ${state.category===id?'is-active':''}" aria-pressed="${state.category===id}">${label}</button>`).join('');
@@ -543,12 +544,13 @@ function leaveVacancyRoute(){
 function syncVacancyRoute(){
   const slug=vacancySlug(location.pathname);
   if(!slug&&!location.pathname.startsWith('/jobs/')){if(routeDialog)closeDialog();return;}
-  if(publicLoadState==='ready'){
+  const checkedSeparately=slug!==null&&slug===standaloneVacancySlug;
+  if(publicLoadState==='ready'||checkedSeparately){
     const job=jobs.find(item=>item.persistent&&item.slug===slug);
     if(job){openJob(job.id,{navigate:false});return;}
   }
   routeDialog=true;
-  const pending=publicLoadState==='loading',failed=publicLoadState==='failed';
+  const pending=publicLoadState==='loading',failed=publicLoadState==='failed'&&!checkedSeparately;
   if(!pending||!document.documentElement.hasAttribute('data-server-vacancy'))updateVacancyMetadata();
   openDialog(`<div class="vacancy-workspace">${vacancyHeader()}<section class="vacancy-route-status${pending?' lattice-surface':''}" aria-busy="${pending}"><h1 id="dialog-title" tabindex="-1">${pending?t('Loading vacancy…','Đang tải tin tuyển dụng…'):failed?t('Vacancy could not be loaded','Chưa thể tải tin tuyển dụng'):t('Vacancy unavailable','Tin tuyển dụng không còn khả dụng')}</h1><p>${pending?t('Checking the current published vacancy.','Đang kiểm tra tin tuyển dụng đã xuất bản.'):failed?t('Check your connection and try again.','Kiểm tra kết nối rồi thử lại.'):t('This vacancy may have closed or is no longer published. Browse current opportunities to find another role.','Vị trí này có thể đã hết hạn hoặc không còn được đăng. Xem các cơ hội hiện tại để tìm công việc khác.')}</p>${pending?'<div class="lattice-slot" data-reserve id="vacancy-lattice"></div>':''}${failed?`<button type="button" class="button" data-action="retry-vacancy">${t('Try again','Thử lại')}</button>`:''}</section></div>`,{workspace:true});
   if(pending)globalThis.garyLattice?.showDelayedLattice(document.getElementById('vacancy-lattice'),{pattern:'orbit',grid:3,label:'',cellSize:8,gap:3,fontSize:14});
@@ -970,12 +972,13 @@ document.addEventListener('jobs:public-auth',event=>{
   syncLiveNote();
 });
 function loadPublishedContent({interactive=false}={}){
-  if(interactive){publicLoadState='loading';syncVacancyRoute();syncPublishedLattice();}
+  if(interactive){standaloneVacancySlug=null;publicLoadState='loading';syncVacancyRoute();syncPublishedLattice();}
   if(catalogueFlight)return catalogueFlight;
   catalogueFlight=Promise.resolve().then(publicContent).then(records=>{
     const isRecovering=!backendReady,needsRoute=publicLoadState!=='ready';
     const stamp=JSON.stringify(records),changed=stamp!==catalogueStamp;
     catalogueCheckedAt=Date.now();
+    standaloneVacancySlug=null;
     document.documentElement.removeAttribute('data-server-vacancy');
     backendReady=true;publicLoadState='ready';stopPublishedLattice();
     if(changed){managedRecords=records;catalogueStamp=stamp;renderPage();}
@@ -983,18 +986,36 @@ function loadPublishedContent({interactive=false}={}){
       if(isRecovering)renderManagedContent();
       if(needsRoute)syncVacancyRoute();
     }
-  }).catch(()=>{
+  }).catch(async()=>{
+    const slug=vacancySlug(location.pathname);
+    standaloneVacancySlug=null;
+    let detail;
+    if(slug && typeof fetch==='function'){
+      if(publicLoadState!=='loading'){publicLoadState='loading';syncVacancyRoute();}
+      try{
+        // Recheck just the requested vacancy through the same-origin public endpoint.
+        const query=new URLSearchParams({slug,format:'json'});
+        const response=await fetch('/api/vacancy?'+query,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(response.status===404)detail=null;
+        else if(response.ok){
+          const row=await response.json();
+          if(row?.kind==='vacancy'&&row.slug===slug&&typeof row.id==='string')detail=row;
+        }
+      }catch{ /* The workspace offers a retry when both reads fail. */ }
+    }
     document.documentElement.removeAttribute('data-server-vacancy');
     const hadPublishedContent=managedRecords!==null;
-    managedRecords=null;catalogueStamp=null;catalogueCheckedAt=0;
+    if(detail!==undefined&&slug===vacancySlug(location.pathname))standaloneVacancySlug=slug;
+    managedRecords=standaloneVacancySlug&&detail?[detail,...(Array.isArray(detail.seoReferences)?detail.seoReferences:[])]:null;
+    catalogueStamp=null;catalogueCheckedAt=0;
     backendReady=false;publicLoadState='failed';stopPublishedLattice();
-    if(hadPublishedContent)renderPage();
+    if(hadPublishedContent||managedRecords)renderPage();
     else {renderJobs();syncLiveNote();syncVacancyRoute();}
   }).finally(()=>{catalogueFlight=null;});
   return catalogueFlight;
 }
 function refreshStaleCatalogue(){
-  managedRecords=null;catalogueStamp=null;catalogueCheckedAt=0;
+  managedRecords=null;catalogueStamp=null;catalogueCheckedAt=0;standaloneVacancySlug=null;
   jobs=[];backendReady=false;publicLoadState='loading';
   renderJobs();renderManagedContent();syncVacancyRoute();syncPublishedLattice();
   void loadPublishedContent();
