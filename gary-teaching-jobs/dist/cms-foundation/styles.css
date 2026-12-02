@@ -54,6 +54,31 @@
 }
 
 /* Keep editor actions outside the independently scrolling form viewport. */
+.gary-cms .cms-dialog.gw-editor > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gary-cms .cms-dialog .cms-editor-body.gw-editor-body {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+}
+
+.gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions {
   position: relative;
   bottom: auto;
