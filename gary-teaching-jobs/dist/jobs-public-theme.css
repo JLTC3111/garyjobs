@@ -182,7 +182,7 @@ html[data-jobs-theme=dark] .jobs-public .brand-logo.jobs-logo-dark { display:blo
 .jobs-public .role-note,.jobs-public .email-fallback { color:var(--jobs-text-secondary); }
 .jobs-public .job-card:hover { border-color:var(--jobs-accent); }
 .jobs-public :is(.job-location,.job-employer,.job-workplace) { color:var(--jobs-text-secondary); }
-.jobs-public .job-benefit { color:var(--jobs-text); }
+.jobs-public :is(.job-benefit,.job-summary) { color:var(--jobs-text); }
 .jobs-public .job-tags>span { color:var(--jobs-text-secondary);background:var(--jobs-soft); }
 .jobs-public .job-card-bottom strong { color:var(--jobs-text); }
 .jobs-public .job-card h3 :is(a,button) { color:var(--jobs-ink); }

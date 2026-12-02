@@ -103,6 +103,39 @@ test('published vacancy cards keep the location, bookmark and optional image wit
   assert.equal(card(first).querySelector('img').alt,image.alt_vi);
  }finally{dom.window.close();}
 });
+test('vacancy cards show the approved summary when benefits are blank',async()=>{
+ const base=records[3];
+ const legacy={
+  ...base,id:'20000000-0000-4000-8000-000000000001',slug:'kindergarten-ba-dinh',
+  summary_en:'Teach kindergarten classes in Ba Dinh, Hanoi.',
+  summary_vi:'Giảng dạy các lớp mầm non tại Ba Đình, Hà Nội.',
+  data:{...base.data,benefits_en:'',benefits_vi:' \n\t ',hours:null,flexible_hours:true},
+ };
+ const oneTranslation={
+  ...base,id:'20000000-0000-4000-8000-000000000002',slug:'one-benefit-translation',
+  data:{...base.data,benefits_en:'  ',benefits_vi:'Hỗ trợ nhà ở'},
+ };
+ const dom=await publicPage([...records,legacy,oneTranslation]);
+ try{
+  const d=dom.window.document;
+  const card=slug=>d.querySelector(`#job-grid h3 a[href="/jobs/${slug}"]`).closest('.job-card');
+  for(const language of ['en','vi']){
+   if(language==='vi')d.querySelector('[data-language="vi"]').click();
+   assert.equal(card(legacy.slug).querySelector('.job-summary').textContent,legacy['summary_'+language]);
+   assert.equal(card(legacy.slug).querySelector('.job-benefit'),null);
+   assert.equal(card(base.slug).querySelector('.job-benefit').textContent.trim(),base.data['benefits_'+language]);
+   assert.ok(card(base.slug).querySelector('.job-benefit svg'));
+   assert.equal(card(base.slug).querySelector('.job-summary'),null);
+   assert.equal(card(oneTranslation.slug).querySelector('.job-benefit').textContent.trim(),oneTranslation.data.benefits_vi);
+  }
+  card(legacy.slug).querySelector('h3 a').click();
+  await settle();
+  assert.equal(d.querySelector('.vacancy-article .vacancy-summary').textContent,legacy.summary_vi);
+  assert.equal(d.querySelector('.vacancy-article .vacancy-copy').textContent,legacy.body_vi);
+  assert.equal(d.querySelector('.vacancy-article .vacancy-facts .vacancy-copy'),null);
+ }finally{dom.window.close();}
+});
+
 test('anonymous, candidate and staff public pages show only current catalogue cards and featured guides',async t=>{
  for(const [name,options] of [
   ['anonymous',{}],
