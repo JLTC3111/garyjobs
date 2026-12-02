@@ -7,12 +7,13 @@ import {createHoloBackground} from './jobs-hero-background.js';
 let managedRecords=null,backendReady=false,publicLoadState='loading',routeDialog=false;
 let catalogueStamp=null,catalogueFlight=null;
 let catalogueCheckedAt=0;
-let standaloneVacancySlug=null;
+let standaloneVacancy=null,renderedRecords=[];
 const catalogueFreshnessMs=30_000;
 let defaultFaqMarkup='';
 let publicAuth={loading:true,user:null,failed:false};
 let vacancyQuery='';
 const defaultSocialImage=document.querySelector('meta[property="og:image"]')?.content;
+const serverVacancy=document.querySelector('#app > [data-published-vacancy]');
 
 
 const $ = (selector, parent = document) => parent.querySelector(selector);
@@ -155,13 +156,25 @@ window.addEventListener('storage', event => {
 window.addEventListener('pagehide', () => showMosaic?.(null));
 
 function renderPage() {
+  const slug=vacancySlug(location.pathname);
+  const detail=standaloneVacancy?.slug===slug?standaloneVacancy:null;
+  // Keep the complete server response visible until the browser can confirm the route.
+  if(serverVacancy?.isConnected&&serverVacancy.dataset.publishedVacancy===slug
+    &&(publicLoadState==='loading'||detail?.state==='loading'||detail?.state==='failed'))return;
+  document.documentElement.removeAttribute('data-server-vacancy');
+  const records=managedRecords||[];
+  renderedRecords=detail?records.filter(row=>row.kind!=='vacancy'||row.slug!==slug):records;
+  if(detail?.row){
+    const references=Array.isArray(detail.row.seoReferences)?detail.row.seoReferences:[];
+    renderedRecords.push(detail.row,...references.filter(ref=>!records.some(row=>row.kind===ref.kind&&row.slug===ref.slug)));
+  }
   const preferenceFocus=$('.jobs-preferences-panel')?.contains(document.activeElement)?document.activeElement.dataset.preferenceFocus:null;
   const previousHub=$('#jobs-glass-hero');
   const previousMosaic=$('#jobs-hero-mosaic');
   const previousAccount=$('#public-account');
   const accountFocus=previousAccount?.contains(document.activeElement)?document.activeElement:null;
   $('#vacancy-public-header .site-header')?.remove();
-  jobs=(managedRecords||[]).filter(r=>r.kind==='vacancy').map((r,i)=>vacancyCard(r,i,managedRecords,state.lang));
+  jobs=renderedRecords.filter(r=>r.kind==='vacancy').map((r,i)=>vacancyCard(r,i,renderedRecords,state.lang));
   photoGalleryMount?.unmount();
   photoGalleryMount = null;
   clearHeaderApps();
@@ -390,11 +403,6 @@ function stepVacancyGallery(delta) {
   renderVacancyGallery();
 }
 
-function workHoursLabel(job, short = false) {
-  if (job.flexibleHours) return t('Flexible Hours', 'Giờ làm việc linh hoạt');
-  return `${job.hours} ${short ? t('hrs / month','giờ / tháng') : t('hours / month','giờ / tháng')}`;
-}
-
 function renderJobs() {
   const ready=publicLoadState==='ready',failed=publicLoadState==='failed';
   const results = failed ? [] : filteredJobs();
@@ -408,7 +416,7 @@ function renderJobs() {
     $('#job-count-value').textContent = String(results.length);
   }
   $('#active-filters').innerHTML = state.keyword || state.location !== 'all' ? `<div class="active-filter"><span>${t('Your search', 'Tìm kiếm')}: <strong>${esc(state.keyword || t('All roles', 'Tất cả vị trí'))}</strong>${state.location !== 'all' ? ` · ${esc(jobs.find(j=>j.region===state.location)?.location || '')}` : ''}</span><button data-action="clear-search">${t('Clear search', 'Xóa tìm kiếm')} ${icon('close')}</button></div>` : '';
-  $('#job-grid').innerHTML = visible.length ? visible.map(job=>`<article class="job-card">${vacancyPhoto(job)}<div class="job-card-top"><div class="job-location">${icon('pin')} ${job.location}</div><button class="icon-button button-utility save-job ${state.saved.has(job.id)?'is-saved':''}" data-action="save" data-button-variant="save" data-id="${job.id}" aria-pressed="${state.saved.has(job.id)}" aria-label="${state.saved.has(job.id)?t('Unsave','Bỏ lưu'):t('Save','Lưu')} ${esc(pick(job.title))} · ${job.location}">${icon('bookmark')}</button></div><h3>${job.url?`<a href="${esc(job.url)}" data-action="job" data-id="${job.id}">${pick(job.title)}</a>`:`<button data-action="job" data-id="${job.id}">${pick(job.title)}</button>`}</h3><p class="job-type">${pick(job.type)}</p>${job.employer&&pick(job.employer)?`<p class="job-employer">${pick(job.employer)}</p>`:''}<div class="job-tags">${job.flexibleHours||job.hours>0?`<span>${icon('clock')}${workHoursLabel(job,true)}</span>`:''}<span>${t('Full-time','Toàn thời gian')}</span></div><div class="job-benefit">${icon('check')} ${pick(job.benefit)}</div><div class="job-card-bottom"><div><span>${t('Salary','Mức lương')}</span><strong>${job.salary?pick(job.salary)||t('Let’s discuss','Thỏa thuận'):t('Let’s discuss','Thỏa thuận')}</strong></div>${job.url?`<a class="round-arrow button-utility" href="${esc(job.url)}" data-action="job" data-id="${job.id}" aria-label="${t('View role in','Xem vị trí ở')} ${job.location}">${arrow()}</a>`:`<button class="round-arrow button-utility" data-action="job" data-id="${job.id}" aria-label="${t('View role in','Xem vị trí ở')} ${job.location}">${arrow()}</button>`}</div></article>`).join('') : `<div class="empty-state">${icon(state.category==='saved'?'bookmark':'search')}<h3>${state.category==='saved'?t('Your next chapter is waiting.','Chương tiếp theo đang chờ bạn.'):t('Let’s widen the search.','Cùng mở rộng tìm kiếm.')}</h3><p>${state.category==='saved'?t('Tap the bookmark on a role to keep it here.','Bấm biểu tượng lưu trên công việc để lưu tại đây.'):t('No roles match these filters. Try another location or tell our team what you’re looking for.','Không có công việc phù hợp bộ lọc. Thử nơi khác hoặc chia sẻ mong muốn với đội ngũ.')}</p><button class="button" data-action="reset-jobs">${t('See all opportunities','Xem tất cả cơ hội')} ${icon('arrow')}</button></div>`;
+  $('#job-grid').innerHTML = visible.length ? visible.map(job=>`<article class="job-card">${vacancyPhoto(job)}<div class="job-card-top"><div class="job-location">${icon('pin')} ${job.location}</div><button class="icon-button button-utility save-job ${state.saved.has(job.id)?'is-saved':''}" data-action="save" data-button-variant="save" data-id="${job.id}" aria-pressed="${state.saved.has(job.id)}" aria-label="${state.saved.has(job.id)?t('Unsave','Bỏ lưu'):t('Save','Lưu')} ${esc(pick(job.title))} · ${job.location}">${icon('bookmark')}</button></div><h3>${job.url?`<a href="${esc(job.url)}" data-action="job" data-id="${job.id}">${pick(job.title)}</a>`:`<button data-action="job" data-id="${job.id}">${pick(job.title)}</button>`}</h3><p class="job-type">${pick(job.type)}</p>${job.employer&&pick(job.employer)?`<p class="job-employer">${pick(job.employer)}</p>`:''}<div class="job-tags">${job.shortHoursLabel?`<span>${icon('clock')}${job.shortHoursLabel}</span>`:''}<span>${t('Full-time','Toàn thời gian')}</span></div><div class="job-benefit">${icon('check')} ${pick(job.benefit)}</div><div class="job-card-bottom"><div><span>${t('Salary','Mức lương')}</span><strong>${job.salary?pick(job.salary)||t('Let’s discuss','Thỏa thuận'):t('Let’s discuss','Thỏa thuận')}</strong></div>${job.url?`<a class="round-arrow button-utility" href="${esc(job.url)}" data-action="job" data-id="${job.id}" aria-label="${t('View role in','Xem vị trí ở')} ${job.location}">${arrow()}</a>`:`<button class="round-arrow button-utility" data-action="job" data-id="${job.id}" aria-label="${t('View role in','Xem vị trí ở')} ${job.location}">${arrow()}</button>`}</div></article>`).join('') : `<div class="empty-state">${icon(state.category==='saved'?'bookmark':'search')}<h3>${state.category==='saved'?t('Your next chapter is waiting.','Chương tiếp theo đang chờ bạn.'):t('Let’s widen the search.','Cùng mở rộng tìm kiếm.')}</h3><p>${state.category==='saved'?t('Tap the bookmark on a role to keep it here.','Bấm biểu tượng lưu trên công việc để lưu tại đây.'):t('No roles match these filters. Try another location or tell our team what you’re looking for.','Không có công việc phù hợp bộ lọc. Thử nơi khác hoặc chia sẻ mong muốn với đội ngũ.')}</p><button class="button" data-action="reset-jobs">${t('See all opportunities','Xem tất cả cơ hội')} ${icon('arrow')}</button></div>`;
   const more = $('#more-jobs');
   if(!ready)$('#job-grid').innerHTML=`<div class="empty-state"><p role="status">${failed?t('Vacancies are temporarily unavailable.','Chưa thể tải tin tuyển dụng.'):t('Loading vacancies…','Đang tải tin tuyển dụng…')}</p>${failed?`<button class="button" type="button" data-action="retry-catalogue">${t('Try again','Thử lại')}</button>`:''}</div>`;
   more.hidden = results.length <= 3;
@@ -493,7 +501,7 @@ function closeDialog() {
 
 // Public URLs use the saved slug, so changing a title never changes a live link.
 function updateVacancyMetadata(job=null){
-  const row=job&&managedRecords?.find(item=>item.kind==='vacancy'&&item.id===job.id);
+  const row=job&&renderedRecords.find(item=>item.kind==='vacancy'&&item.id===job.id);
   const languages=vacancyLanguages(row),variant=languages.includes(state.lang)?state.lang:languages[0]||state.lang;
   const {title,description}=row?vacancySeoText(row,variant):{
     title:t('English Teaching Jobs in Vietnam | Gary Agency','Việc làm giảng dạy tiếng Anh tại Việt Nam | Gary Agency'),
@@ -515,7 +523,7 @@ function updateVacancyMetadata(job=null){
       link.rel='alternate';link.hreflang=lang;link.href=href;link.dataset.vacancyAlternate='';
       document.head.append(link);
     }
-    const posting=jobPosting(row,variant,managedRecords);
+    const posting=jobPosting(row,variant,renderedRecords);
     if(posting){
       const script=document.createElement('script');
       script.type='application/ld+json';script.dataset.vacancySchema='';script.textContent=jobSchemaJson(posting);
@@ -544,14 +552,16 @@ function leaveVacancyRoute(){
 function syncVacancyRoute(){
   const slug=vacancySlug(location.pathname);
   if(!slug&&!location.pathname.startsWith('/jobs/')){if(routeDialog)closeDialog();return;}
-  const checkedSeparately=slug!==null&&slug===standaloneVacancySlug;
-  if(publicLoadState==='ready'||checkedSeparately){
+  if(serverVacancy?.isConnected)return;
+  const detail=standaloneVacancy?.slug===slug?standaloneVacancy:null;
+  if(detail?.row||(!detail&&publicLoadState==='ready')){
     const job=jobs.find(item=>item.persistent&&item.slug===slug);
     if(job){openJob(job.id,{navigate:false});return;}
   }
   routeDialog=true;
-  const pending=publicLoadState==='loading',failed=publicLoadState==='failed'&&!checkedSeparately;
-  if(!pending||!document.documentElement.hasAttribute('data-server-vacancy'))updateVacancyMetadata();
+  const pending=publicLoadState==='loading'||detail?.state==='loading';
+  const failed=detail?detail.state==='failed':publicLoadState==='failed';
+  updateVacancyMetadata();
   openDialog(`<div class="vacancy-workspace">${vacancyHeader()}<section class="vacancy-route-status${pending?' lattice-surface':''}" aria-busy="${pending}"><h1 id="dialog-title" tabindex="-1">${pending?t('Loading vacancy…','Đang tải tin tuyển dụng…'):failed?t('Vacancy could not be loaded','Chưa thể tải tin tuyển dụng'):t('Vacancy unavailable','Tin tuyển dụng không còn khả dụng')}</h1><p>${pending?t('Checking the current published vacancy.','Đang kiểm tra tin tuyển dụng đã xuất bản.'):failed?t('Check your connection and try again.','Kiểm tra kết nối rồi thử lại.'):t('This vacancy may have closed or is no longer published. Browse current opportunities to find another role.','Vị trí này có thể đã hết hạn hoặc không còn được đăng. Xem các cơ hội hiện tại để tìm công việc khác.')}</p>${pending?'<div class="lattice-slot" data-reserve id="vacancy-lattice"></div>':''}${failed?`<button type="button" class="button" data-action="retry-vacancy">${t('Try again','Thử lại')}</button>`:''}</section></div>`,{workspace:true});
   if(pending)globalThis.garyLattice?.showDelayedLattice(document.getElementById('vacancy-lattice'),{pattern:'orbit',grid:3,label:'',cellSize:8,gap:3,fontSize:14});
   renderThemeControls();
@@ -570,7 +580,7 @@ function vacancyHeader(){
   return `<header class="vacancy-workspace-header">
     <a class="text-button" href="/#opportunities" data-action="vacancy-listings">${t('View current vacancies','Xem tin tuyển dụng hiện tại')}</a>
     <div class="vacancy-preferences">
-      <label for="vacancy-style">${t('Reading style','Kiểu trình bày')}</label>
+      <label class="sr-only" for="vacancy-style">${t('Reading style','Kiểu trình bày')}</label>
       <select id="vacancy-style">
         ${vacancyStyles.map(([value,en,vi])=>`<option value="${value}" ${value===vacancyStyle?'selected':''}>${t(en,vi)}</option>`).join('')}
       </select>
@@ -645,7 +655,7 @@ function vacancySidebar(job, apply){
     <section aria-labelledby="vacancy-facts-heading">
       <h2 id="vacancy-facts-heading">${t('Key facts','Thông tin chính')}</h2>
       <dl class="vacancy-facts">
-        ${job.flexibleHours||job.hours>0?`<div><dt>${t('Teaching hours','Giờ giảng dạy')}</dt><dd class="vacancy-hours">${job.flexibleHours?icon('clock'):''}${workHoursLabel(job)}</dd></div>`:''}
+        ${job.hoursLabel?`<div><dt>${t('Teaching hours','Giờ giảng dạy')}</dt><dd class="vacancy-hours">${job.flexibleHours?icon('clock'):''}${job.hoursLabel}</dd></div>`:''}
         <div><dt>${t('Contract type','Hình thức')}</dt><dd>${t('Full-time','Toàn thời gian')}</dd></div>
         ${students?`<div><dt>${t('Students','Học sinh')}</dt><dd>${students}</dd></div>`:''}
         ${posted?`<div><dt>${t('Posted','Ngày đăng')}</dt><dd><time datetime="${esc(job.date)}">${posted}</time></dd></div>`:''}
@@ -690,7 +700,7 @@ function openJob(id,{navigate=true}={}) {
       const returnUrl=fromListing?location.pathname+location.search+location.hash:previousState?.garyJobsReturnUrl||'/'+location.search+'#opportunities';
       const depth=fromListing?1:previousState?.garyJobsFromListing?(previousState.garyJobsListingDepth||1)+1:0;
       const target=new URL(job.url,location.origin);target.search=location.search;
-      const row=managedRecords?.find(item=>item.kind==='vacancy'&&item.id===job.id);
+      const row=renderedRecords.find(item=>item.kind==='vacancy'&&item.id===job.id);
       if(state.lang==='vi'&&vacancyLanguages(row).length===2)target.searchParams.set('lang','vi');
       else target.searchParams.delete('lang');
       history.pushState({garyJobsFromListing:depth>0,garyJobsListingDepth:depth,garyJobsReturnUrl:returnUrl},'',target);
@@ -971,53 +981,60 @@ document.addEventListener('jobs:public-auth',event=>{
   publicAuth={loading:!!event.detail?.loading,user:event.detail?.user||null,failed:!!event.detail?.failed};
   syncLiveNote();
 });
+function isRenderableVacancy(row,slug){
+  if(row?.kind!=='vacancy'||row.slug!==slug||typeof row.id!=='string')return false;
+  const hasText=value=>typeof value==='string'&&value.trim();
+  return [row.title_en,row.title_vi].some(hasText)&&[row.body_en,row.body_vi].some(hasText);
+}
+
+async function readStandaloneVacancy(slug){
+  const query=new URLSearchParams({slug,format:'json'});
+  const response=await fetch('/api/vacancy?'+query,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(response.status===404)return null;
+  if(!response.ok)throw new Error('Vacancy request failed');
+  const row=await response.json();
+  if(!isRenderableVacancy(row,slug))throw new Error('Incomplete published vacancy response');
+  return row;
+}
+
+function checkStandaloneVacancy(slug){
+  const request={slug,state:'loading',row:null};
+  void readStandaloneVacancy(slug).then(row=>{
+    request.state='ready';request.row=row;
+  },()=>{
+    request.state='failed';
+  }).then(()=>{
+    if(standaloneVacancy===request&&vacancySlug(location.pathname)===slug)renderPage();
+  });
+  return request;
+}
+
+function applyPublishedCatalogue(records){
+  const stamp=records&&JSON.stringify(records),changed=stamp!==catalogueStamp;
+  const previousState=publicLoadState,previousDetail=standaloneVacancy;
+  managedRecords=records;
+  catalogueStamp=stamp;catalogueCheckedAt=records?Date.now():0;
+  backendReady=records!==null;publicLoadState=backendReady?'ready':'failed';
+  stopPublishedLattice();
+  const slug=vacancySlug(location.pathname);
+  if(slug&&!records?.some(row=>isRenderableVacancy(row,slug))){
+    if(previousDetail?.slug!==slug||previousDetail.state!=='loading')standaloneVacancy=checkStandaloneVacancy(slug);
+  }else standaloneVacancy=null;
+  if(changed||previousDetail!==standaloneVacancy||serverVacancy?.isConnected)renderPage();
+  else if(previousState!==publicLoadState){renderJobs();syncLiveNote();syncVacancyRoute();}
+}
+
 function loadPublishedContent({interactive=false}={}){
-  if(interactive){standaloneVacancySlug=null;publicLoadState='loading';syncVacancyRoute();syncPublishedLattice();}
+  if(interactive){standaloneVacancy=null;publicLoadState='loading';syncVacancyRoute();syncPublishedLattice();}
   if(catalogueFlight)return catalogueFlight;
-  catalogueFlight=Promise.resolve().then(publicContent).then(records=>{
-    const isRecovering=!backendReady,needsRoute=publicLoadState!=='ready';
-    const stamp=JSON.stringify(records),changed=stamp!==catalogueStamp;
-    catalogueCheckedAt=Date.now();
-    standaloneVacancySlug=null;
-    document.documentElement.removeAttribute('data-server-vacancy');
-    backendReady=true;publicLoadState='ready';stopPublishedLattice();
-    if(changed){managedRecords=records;catalogueStamp=stamp;renderPage();}
-    else{
-      if(isRecovering)renderManagedContent();
-      if(needsRoute)syncVacancyRoute();
-    }
-  }).catch(async()=>{
-    const slug=vacancySlug(location.pathname);
-    standaloneVacancySlug=null;
-    let detail;
-    if(slug && typeof fetch==='function'){
-      if(publicLoadState!=='loading'){publicLoadState='loading';syncVacancyRoute();}
-      try{
-        // Recheck just the requested vacancy through the same-origin public endpoint.
-        const query=new URLSearchParams({slug,format:'json'});
-        const response=await fetch('/api/vacancy?'+query,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
-        if(response.status===404)detail=null;
-        else if(response.ok){
-          const row=await response.json();
-          if(row?.kind==='vacancy'&&row.slug===slug&&typeof row.id==='string')detail=row;
-        }
-      }catch{ /* The workspace offers a retry when both reads fail. */ }
-    }
-    document.documentElement.removeAttribute('data-server-vacancy');
-    const hadPublishedContent=managedRecords!==null;
-    if(detail!==undefined&&slug===vacancySlug(location.pathname))standaloneVacancySlug=slug;
-    managedRecords=standaloneVacancySlug&&detail?[detail,...(Array.isArray(detail.seoReferences)?detail.seoReferences:[])]:null;
-    catalogueStamp=null;catalogueCheckedAt=0;
-    backendReady=false;publicLoadState='failed';stopPublishedLattice();
-    if(hadPublishedContent||managedRecords)renderPage();
-    else {renderJobs();syncLiveNote();syncVacancyRoute();}
-  }).finally(()=>{catalogueFlight=null;});
+  catalogueFlight=Promise.resolve().then(publicContent).then(applyPublishedCatalogue,()=>applyPublishedCatalogue(null))
+    .finally(()=>{catalogueFlight=null;});
   return catalogueFlight;
 }
 function refreshStaleCatalogue(){
-  managedRecords=null;catalogueStamp=null;catalogueCheckedAt=0;standaloneVacancySlug=null;
+  managedRecords=null;catalogueStamp=null;catalogueCheckedAt=0;standaloneVacancy=null;renderedRecords=[];
   jobs=[];backendReady=false;publicLoadState='loading';
-  renderJobs();renderManagedContent();syncVacancyRoute();syncPublishedLattice();
+  if(!serverVacancy?.isConnected){renderJobs();renderManagedContent();syncVacancyRoute();syncPublishedLattice();}
   void loadPublishedContent();
 }
 document.addEventListener('visibilitychange',()=>{

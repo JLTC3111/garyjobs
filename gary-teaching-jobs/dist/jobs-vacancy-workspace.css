@@ -185,7 +185,7 @@ html[data-jobs-theme="dark"] .vacancy-workspace .vacancy-preferences select {
 .vacancy-route-status p { margin: 0 0 20px; color: var(--jobs-text-secondary); }
 .vacancy-browse-toggle, .vacancy-mobile-apply { display: none; }
 
-.vacancy-workspace[data-vacancy-style="warm-editorial"] {
+:where(html:not([data-jobs-theme="dark"])) .vacancy-workspace[data-vacancy-style="warm-editorial"] {
   --jobs-surface: #F7F5F0;
   --jobs-bg: #f0eee7;
   --jobs-raised: #e7ece2;
@@ -198,7 +198,7 @@ html[data-jobs-theme="dark"] .vacancy-workspace .vacancy-preferences select {
   --jobs-action: #315a46;
   --jobs-check: #4d7a62;
 }
-.vacancy-workspace[data-vacancy-style="modern-slate"] {
+:where(html:not([data-jobs-theme="dark"])) .vacancy-workspace[data-vacancy-style="modern-slate"] {
   --jobs-surface: #EFF3F8;
   --jobs-bg: #e7eef6;
   --jobs-raised: #fff;
@@ -211,29 +211,174 @@ html[data-jobs-theme="dark"] .vacancy-workspace .vacancy-preferences select {
   --jobs-action: #244d81;
   --jobs-check: #426e8a;
 }
-html[data-jobs-theme="dark"] .vacancy-workspace[data-vacancy-style="warm-editorial"] {
-  --jobs-surface: #111E2E;
-  --jobs-bg: #0e1926;
-  --jobs-raised: #203347;
-  --jobs-ink: #f8f2e8;
-  --jobs-text: #e1e7ee;
-  --jobs-text-secondary: #b8cbbf;
-  --jobs-line: #425669;
-  --jobs-accent: #aac7b4;
-  --jobs-action: #c2dbc9;
-  --jobs-check: #a1c6ae;
+/* The full-screen dialog also contains the public header. The gallery is a sibling. */
+html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-vacancy-style="warm-editorial"])
+  > :is(#detail-dialog, #vacancy-gallery) {
+  --jobs-bg: #24211D;
+  --jobs-surface: #2E2923;
+  --jobs-raised: #39322A;
+  --jobs-ink: #EDE2D2;
+  --jobs-text-secondary: #B4A38F;
+  --jobs-line: #494036;
+  --jobs-accent: #B49A79;
 }
-html[data-jobs-theme="dark"] .vacancy-workspace[data-vacancy-style="modern-slate"] {
-  --jobs-surface: #171F32;
-  --jobs-bg: #131a2a;
-  --jobs-raised: #22344e;
-  --jobs-ink: #eff4ff;
-  --jobs-text: #dfe8f5;
-  --jobs-text-secondary: #bacbe0;
-  --jobs-line: #435772;
-  --jobs-accent: #a5c7ed;
-  --jobs-action: #bcdaff;
-  --jobs-check: #98bbd8;
+html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-vacancy-style="modern-slate"])
+  > :is(#detail-dialog, #vacancy-gallery) {
+  --jobs-bg: #17191C;
+  --jobs-surface: #22252A;
+  --jobs-raised: #282C32;
+  --jobs-ink: #E7EAEE;
+  --jobs-text-secondary: #A1A8B2;
+  --jobs-line: #383D45;
+  --jobs-accent: #818995;
+}
+html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-vacancy-style]:not([data-vacancy-style="original"]))
+  > :is(#detail-dialog, #vacancy-gallery) {
+  --jobs-text: var(--jobs-ink);
+  --jobs-muted: var(--jobs-text-secondary);
+  --jobs-soft: var(--jobs-surface);
+  --jobs-focus: var(--jobs-accent);
+  --jobs-check: var(--jobs-accent);
+  /* Link text and control outlines need more contrast than decorative dividers. */
+  --jobs-action: color-mix(in srgb, var(--jobs-accent), var(--jobs-ink) 22%);
+  --jobs-action-ink: var(--jobs-bg);
+  --jobs-control-line: color-mix(in srgb, var(--jobs-line), var(--jobs-accent) 80%);
+  --jobs-platform-outline: var(--jobs-control-line);
+  --jobs-platform-shadow: var(--jobs-popover-shadow);
+  --jobs-portal-soft: var(--jobs-bg);
+  --jobs-portal-selected: var(--jobs-raised);
+  --jobs-portal-surface: var(--jobs-surface);
+  --jobs-portal-ink: var(--jobs-ink);
+  --jobs-portal-line: var(--jobs-control-line);
+  --jobs-portal-accent: var(--jobs-action);
+  --jobs-portal-action: var(--jobs-action);
+  --blue: var(--jobs-action);
+  --blue-dark: var(--jobs-ink);
+  --ink: var(--jobs-ink);
+  --vacancy-pressed: color-mix(in srgb, var(--jobs-raised), var(--jobs-accent) 8%);
+  --vacancy-hover-shadow: 0 0 0 3px color-mix(in srgb, var(--jobs-accent) 16%, transparent);
+  --vacancy-pressed-shadow: inset 0 2px 4px rgb(0 0 0 / .24);
+
+  color: var(--jobs-ink);
+  background-color: var(--jobs-bg);
+  scrollbar-color: var(--jobs-control-line) var(--jobs-surface);
+
+  &::backdrop { background-color: color-mix(in srgb, var(--jobs-bg) 35%, rgb(0 0 0 / .9)); }
+  & :is(.vacancy-workspace, .vacancy-route-status.lattice-surface) { background-color: var(--jobs-bg); color: var(--jobs-ink); }
+  & :is(.vacancy-browser, .vacancy-sidebar, .vacancy-sidebar-actions, .vacancy-gallery-bar) { background-color: var(--jobs-surface); }
+  & :is(.mobile-nav, .jobs-preferences-panel, .gary-apps-menu-panel, .jobs-login-options) { background-color: var(--jobs-raised); }
+  & .vacancy-article .eyebrow { color: var(--jobs-action); }
+  & .vacancy-gallery-caption { color: var(--jobs-muted); }
+  & .vacancy-workspace input::placeholder { color: var(--jobs-muted); opacity: 1; }
+  & .vacancy-photo-count { background-color: var(--jobs-bg); color: var(--jobs-ink); }
+  & .lattice-loader { --ll-color: var(--jobs-accent); --ll-mark: var(--jobs-ink); }
+  & .action-toast {
+    --toast-surface: var(--jobs-raised);
+    --toast-title: var(--jobs-ink);
+    --toast-success-icon: var(--jobs-accent);
+    --toast-fuse: var(--jobs-accent);
+    --toast-shadow: var(--jobs-popover-shadow);
+  }
+
+  & .vacancy-preferences { position: relative; }
+  & .vacancy-preferences::after {
+    content: '';
+    position: absolute;
+    inset-inline-end: calc(2.5% + .175rem);
+    inset-block-start: 50%;
+    inline-size: .42rem;
+    block-size: .42rem;
+    border: solid var(--jobs-muted);
+    border-width: 0 2px 2px 0;
+    transform: translateY(-75%) rotate(45deg);
+    pointer-events: none;
+  }
+  & .vacancy-workspace .vacancy-preferences select { background-image: none; }
+  & .vacancy-preferences option { background-color: var(--jobs-surface); color: var(--jobs-ink); }
+
+  & .button:not(.button-secondary) {
+    background-color: var(--jobs-accent);
+    border-color: var(--jobs-accent);
+    color: var(--jobs-action-ink);
+    box-shadow: none;
+  }
+  & .button:not(.button-secondary, :disabled, [aria-disabled="true"]):hover {
+    background-color: var(--jobs-action);
+    border-color: var(--jobs-action);
+    box-shadow: var(--vacancy-hover-shadow);
+  }
+  & .button:not(.button-secondary, :disabled, [aria-disabled="true"]):active {
+    background-color: var(--jobs-accent);
+    border-color: var(--jobs-accent);
+    box-shadow: var(--vacancy-pressed-shadow);
+  }
+
+  & :is(.button-secondary, .vacancy-gallery-control, .vacancy-workspace :is(input, select)) {
+    --vacancy-control-bg: var(--jobs-surface);
+    --vacancy-control-border: var(--jobs-control-line);
+    background-color: var(--vacancy-control-bg);
+    border-color: var(--vacancy-control-border);
+    color: var(--jobs-ink);
+    box-shadow: none;
+  }
+  & .vacancy-save {
+    /* The shared action-button styles read these variables for their fills and borders. */
+    --action-fill: var(--vacancy-control-bg);
+    --action-border: var(--vacancy-control-border);
+    --action-ink: var(--jobs-ink);
+    --action-state-fill: initial;
+    --action-state-ink: initial;
+  }
+  & .vacancy-save[aria-pressed="true"],
+  & :is(.button-secondary, .vacancy-gallery-control, .vacancy-workspace :is(input, select)):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+    --vacancy-control-bg: var(--jobs-raised);
+    --vacancy-control-border: var(--jobs-focus);
+  }
+  & :is(.button-secondary, .vacancy-gallery-control, .vacancy-workspace :is(input, select)):not(:disabled, [aria-disabled="true"]):active {
+    --vacancy-control-bg: var(--vacancy-pressed);
+    --vacancy-control-border: var(--jobs-focus);
+    box-shadow: var(--vacancy-pressed-shadow);
+  }
+
+  & .text-button { text-decoration-color: var(--jobs-accent); }
+  & .text-button:is(:hover, :active) { color: var(--jobs-ink); }
+  & :is(.desktop-nav a, .mobile-nav > a):is(:hover, :active) { color: var(--jobs-action); }
+  & :is(.menu-toggle, .vacancy-browse-toggle, .jobs-preferences-trigger, .jobs-preferences-close, .vacancy-results :is(a, button)):not(:disabled, [aria-disabled="true"]):hover,
+  & :is(.menu-toggle, .vacancy-browse-toggle)[aria-expanded="true"] { background-color: var(--jobs-raised); border-color: var(--jobs-line); }
+  & :is(.menu-toggle, .vacancy-browse-toggle, .jobs-preferences-trigger, .jobs-preferences-close, .vacancy-results :is(a, button)):not(:disabled, [aria-disabled="true"]):active {
+    background-color: var(--vacancy-pressed);
+    box-shadow: var(--vacancy-pressed-shadow);
+  }
+  & .jobs-preferences-options button[aria-pressed="true"] { color: var(--jobs-action); }
+  & :is(a, button, input, select, summary, .vacancy-reading):focus-visible { outline: 2px solid var(--jobs-focus); outline-offset: 2px; }
+  & :is(.vacancy-reading, .vacancy-photo-open):focus-visible { outline-offset: -3px; }
+  & :is(.button, button, input, select):is(:disabled, [aria-disabled="true"]) {
+    --vacancy-control-bg: var(--jobs-raised);
+    --vacancy-control-border: var(--jobs-line);
+    background-color: var(--jobs-raised);
+    border-color: var(--jobs-line);
+    color: var(--jobs-muted);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:is(#vacancy-gallery),
+    & :is(.vacancy-workspace, .site-header, .vacancy-workspace-header, .vacancy-browser, .vacancy-sidebar,
+      .vacancy-sidebar-actions, .vacancy-mobile-apply, .vacancy-facts > div, .vacancy-photo-count,
+      .vacancy-gallery-bar, .vacancy-gallery-caption, a, button, input, select, summary) {
+      transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+    }
+    &:is(#detail-dialog) {
+      transition-property: opacity, translate, display, overlay, left, top, width, height,
+        color, background-color, border-color, box-shadow;
+    }
+    &:is(#detail-dialog)::backdrop { transition-property: opacity, background-color; }
+    &:is(#vacancy-gallery)::backdrop { transition: background-color 180ms ease; }
+    & :is(.mobile-nav, .jobs-preferences-panel, .gary-apps-menu-panel, .jobs-login-options) {
+      transition-property: opacity, translate, display, overlay, color, background-color, border-color, box-shadow;
+    }
+  }
 }
 .vacancy-workspace[data-vacancy-style="warm-editorial"] .vacancy-article :is(#dialog-title,h2) {
   font-family: var(--serif);

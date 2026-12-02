@@ -84,6 +84,56 @@ The public site shows a loading, empty or unavailable state when it has no curre
 
 The homepage, vacancy URLs and sitemap fetch fresh snapshots on each request. Open public pages also refresh when visitors return to them. Optional source seed records remain editorial drafts until a publisher verifies the employer and closing date and publishes them.
 
+## Vacancy rendering remediation (2 December 2026)
+
+The read-only audit found 18 live vacancies with public snapshots matching their last approved revisions, and two archived vacancies with no public snapshot. **Full-Time Hiring Kindergarten Teacher in Ba Dinh, Hanoi** has ID `5a20c188-04f9-4365-9ce0-42967ddd1c20`. Its public copy matches revision 5. Revisions 3 and 5 have the same descriptions in both languages. Revision 3 used blank hours and revision 5 explicitly selected Flexible Hours. Two other live vacancies still use blank or absent hours.
+
+The prior fallback ran only when the catalogue request failed. A successful response that omitted the selected vacancy could show an unavailable page even when its direct endpoint had the full approved copy. The updated page checks the same-origin public endpoint when a selected vacancy is missing, incomplete or the catalogue request fails. Direct URLs keep the server-rendered content during the browser recheck. A confirmed public 404 removes the content and Apply link. Legacy vacancies with unspecified hours display their approved copy with the hours field omitted.
+
+1. From `gary-teaching-jobs`, run `node --test tests/jobs-public.test.mjs tests/jobs-seo.test.mjs`. Run the focused database fixture checks with `node --test --test-name-pattern='vacancy draft revisions|applications are durable|Vacancy RPCs reject invalid hours' tests/jobs-database.test.mjs tests/jobs-vacancy-workflow.test.mjs`.
+2. Have the database operator run the read-only preflight below on the shared Jobs Supabase project. Expect zero rows. The audit found exact snapshot matches, so this rollout requires only application changes. If the preflight finds drift, review the last publication action for each returned ID before preparing a separate repair. Any repair must use its last approved published revision and preserve publication identity and dates. A later archive or withdrawal ends eligibility for repair.
+3. After release approval, deploy the reviewed application changes to Vercel project `gary-jobs`. Release `api/vacancy.js`, `dist/app.js` and `dist/jobs-public-content.js` together. The application release restores rendering for already-published vacancies automatically.
+4. On `https://jobs.garyhome.vn/`, open the Ba Dinh card from Opportunities and confirm the title, cover, salary, benefits and Flexible Hours. On `/jobs/full-time-hiring-kindergarten-teacher-in-ba-dinh-hanoi` and its `?lang=vi` variant, confirm the complete description and requirements. Refresh each URL and verify Apply points to the existing vacancy ID. Repeat the direct visit signed out and signed in. Also check the legacy blank-hours vacancy at `/jobs/full-time-hiring-english-teacher-in-quang-minh-hanoi`. Its body should appear with the hours field omitted.
+5. In a test environment, publish a new bilingual fixture vacancy, verify its card and both detail languages, then save a draft edit with different title and body. Check that anonymous and signed-in public pages and the JSON endpoint still return the approved copy. Verify that a withdrawn test vacancy returns 404. If the application release needs rollback, use the previous approved Vercel deployment.
+
+Read-only preflight for missing or different public snapshots
+
+```sql
+begin read only;
+
+with last_action as (
+  select distinct on (entry_id) entry_id, version, status, snapshot
+  from public.jobs_cms_revisions
+  where status in ('published', 'archived')
+     or snapshot->>'publication_action' = 'withdrawn'
+  order by entry_id, version desc
+)
+select e.id, p.slug as public_slug, e.status as cms_status,
+       r.status as last_action, r.version as revision_version, p.version as public_version
+from public.jobs_cms_entries e
+left join last_action r on r.entry_id = e.id
+left join public.jobs_public_content p on p.id = e.id
+where e.kind = 'vacancy' and (
+  (p.id is null and (e.status = 'published' or (e.status <> 'archived' and r.status = 'published')))
+  or (p.id is not null and (
+    e.status = 'archived' or r.status is distinct from 'published'
+    or not coalesce(r.snapshot @> (to_jsonb(p) - array['data', 'expires_on', 'published_at', 'updated_at']), false)
+    or (r.snapshot->>'published_at')::timestamptz is distinct from p.published_at
+    or (r.snapshot->>'updated_at')::timestamptz is distinct from p.updated_at
+    or p.expires_on is null or p.expires_on > (r.snapshot->'data'->>'closes_on')::date
+    or not coalesce(p.data = r.snapshot->'data' or (
+      jsonb_typeof(r.snapshot->'data'->'vacancy_image') = 'object'
+      and p.data = ((r.snapshot->'data') - 'vacancy_image') || jsonb_build_object(
+        'vacancy_images', jsonb_build_array((r.snapshot->'data'->'vacancy_image') || '{"cover":true}'::jsonb)
+      )
+    ), false)
+  ))
+)
+order by e.id;
+
+rollback;
+```
+
 ## Rollout (database migration applied; remaining steps pending)
 
 1. Review `supabase/migrations/20261116043122_teaching_jobs_cms_and_recruitment.sql` against the intended shared project. It creates only `jobs_*`/`jobs_private` objects and app bucket guards. No Home/Agency roles are reused.

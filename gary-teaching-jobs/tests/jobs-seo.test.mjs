@@ -134,6 +134,38 @@ test('server-rendered vacancy prefers the explicitly selected Flexible Hours lab
   assert.doesNotMatch(legacy.body,/Flexible Hours/);
 });
 
+test('direct vacancy HTML renders the approved details in both languages before JavaScript loads',async()=>{
+  const approved={
+    ...row,summary_en:'Approved summary',summary_vi:'Tóm tắt đã duyệt',
+    body_en:'First approved paragraph.\n\nSecond approved paragraph.',
+    body_vi:'Đoạn đầu đã duyệt.\n\nĐoạn sau đã duyệt.',
+    data:{
+      ...row.data,hours:'72.5',salary_en:'USD 2,000',salary_vi:'2.000 USD',
+      benefits_en:'Housing support',benefits_vi:'Hỗ trợ nhà ở',
+      requirements_en:'Degree\nTEFL <certificate>',requirements_vi:'Bằng cấp\nChứng chỉ TEFL',
+      vacancy_image:{id:'10000000-0000-4000-8000-000000000003',width:800,height:450,alt_en:'Classroom',alt_vi:'Lớp học'},
+    },
+  };
+  const handler=createVacancyHandler(async()=>approved);
+  for(const language of ['en','vi']){
+    const response=await request(handler,'/jobs/teacher?lang='+language);
+    assert.equal(response.status,200);
+    const {window}=new JSDOM(response.body);
+    try{
+      const main=window.document.querySelector('main[data-published-vacancy="teacher"]');
+      assert.equal(main.querySelector('h1').textContent,approved['title_'+language]);
+      for(const value of [approved['summary_'+language],...approved['body_'+language].split('\n\n'),
+        approved.data['salary_'+language],approved.data['benefits_'+language]])assert.ok(main.textContent.includes(value),value);
+      assert.deepEqual([...main.querySelectorAll('li')].map(li=>li.textContent),approved.data['requirements_'+language].split('\n'));
+      assert.equal(main.querySelector('certificate'),null);
+      assert.equal(main.querySelector('img').alt,approved.data.vacancy_image['alt_'+language]);
+      assert.equal(main.querySelector('.vacancy-hours').textContent,language==='vi'?'72.5 giờ / tháng':'72.5 hours / month');
+      const apply=new URL(main.querySelector('a[href^="/portal.html"]').getAttribute('href'),'https://jobs.garyhome.vn');
+      assert.equal(apply.searchParams.get('vacancy'),approved.id);
+    }finally{window.close();}
+  }
+});
+
 test('Squish Switch follows both bilingual vacancy URLs from the server-rendered page',async()=>{
   const handler=createVacancyHandler(async()=>row);
   for(const vi of [false,true]){
