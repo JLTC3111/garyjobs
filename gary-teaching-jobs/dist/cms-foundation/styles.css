@@ -54,11 +54,49 @@
 }
 
 /* Keep editor actions outside the independently scrolling form viewport. */
-.gary-cms .cms-dialog.gw-editor>form{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;padding:0;max-width:none;margin:0}
-.gary-cms .cms-dialog .cms-editor-body{padding:20px 24px;min-height:0}
-.gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions{position:relative;bottom:auto;padding:14px 24px;margin:0;flex:none}
-.gary-cms .cms-dialog>.gw-editor-header{position:relative;top:auto}
-@container editor-workspace (max-width:760px){.gary-cms .cms-dialog .cms-language-columns,.gary-cms .cms-dialog .cms-editor-meta{grid-template-columns:minmax(0,1fr);gap:12px}.gary-cms .cms-dialog .cms-editor-body{padding:16px}.gary-cms .cms-dialog .cms-editor-actions{padding:12px 16px}}
+.gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions {
+  position: relative;
+  bottom: auto;
+  padding: 14px 24px;
+  margin: 0;
+  flex: none;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions button {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: max-content;
+  min-height: 44px;
+
+  padding: 10px clamp(10px, 1.5cqi, 16px);
+  font-size: clamp(0.8125rem, 0.75rem + 0.3cqi, 1rem);
+
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+@container editor-workspace (max-width: 760px) {
+  .gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+}
+
+@container editor-workspace (max-width: 480px) {
+  .gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions {
+    justify-content: stretch;
+  }
+
+  .gary-cms .cms-dialog .cms-editor-actions.gw-editor-actions button {
+    flex: 1 0 auto;
+  }
+}
 .gary-cms .cms-language-columns > section:lang(vi) { font-family: "Be Vietnam Pro", Arial, sans-serif; }
 
 .cms-field.cms-checkbox-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
