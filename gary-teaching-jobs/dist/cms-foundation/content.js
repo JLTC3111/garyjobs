@@ -2,8 +2,13 @@ export const CMS_VERSION = '1.0.0';
 export const CONTENT_STATUSES = Object.freeze(['draft', 'review', 'published', 'archived']);
 export const LOCALES = Object.freeze(['en', 'vi']);
 export function getValue(record, key) { return key.split('.').reduce((value, part) => value?.[part], record); }
-export function isBlankOrZero(value) {
-  return value == null || ((typeof value === 'string' || typeof value === 'number') && Number(value) === 0);
+export function parsePositiveNumber(value) {
+  // Older vacancies may store a decimal string. Do not coerce booleans, arrays or hexadecimal.
+  const number = typeof value === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) ? Number(value) : value;
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
+export function positiveNumberOrChecked(record, field) {
+  return getValue(record, field.positiveUnlessChecked) === true || parsePositiveNumber(getValue(record, field.key)) !== null;
 }
 export function setValue(record, key, value) {
   const parts = key.split('.');
@@ -50,11 +55,12 @@ export function validateEntry(record, collection, publish = false) {
   }
   for (const field of fieldsFor(collection)) {
     const value = getValue(record, field.key);
+    if (field.positiveUnlessChecked) {
+      if (!positiveNumberOrChecked(record, field)) issue('cms-hours-invalid', field.key);
+      continue;
+    }
     if (field.type === 'checkbox') {
-      if (value != null && typeof value !== 'boolean' ||
-          value === true && field.enabledWhenEmptyOrZero && !isBlankOrZero(getValue(record, field.enabledWhenEmptyOrZero))) {
-        issue('cms-option-invalid', field.key);
-      }
+      if (value != null && typeof value !== 'boolean') issue('cms-option-invalid', field.key);
       continue;
     }
     if (publish && field.required && (value === null || value === undefined || typeof value === 'string' && !value.trim() || Array.isArray(value) && !value.length)) issue('cms-field-required', field.key, { field: field.label?.en || field.key, language: field.locale || '' });

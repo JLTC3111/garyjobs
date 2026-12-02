@@ -67,9 +67,10 @@ async function setup({intercept,interceptRead}={}) {
     create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
       deleted_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
     grant usage on schema auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
+    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,user_metadata jsonb);
     alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
   for(const [role,id]of Object.entries(ids))await pg.query('insert into auth.users values($1,$2,now())',[id,role+'@example.test']);
   for(const filename of (await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')).sort())await pg.exec(await readFile(new URL('../supabase/migrations/'+filename,import.meta.url),'utf8'));
@@ -82,7 +83,7 @@ async function setup({intercept,interceptRead}={}) {
 }
 
 const referenceInput=kind=>({...emptyEntry(kind),title_en:kind==='employer'?'ABC School':kind==='category'?'Public schools':'Hanoi',title_vi:kind==='employer'?'Trường ABC':kind==='category'?'Trường công lập':'Hà Nội',summary_en:'A complete description for this recruitment reference.',summary_vi:'Mô tả đầy đủ cho thông tin tuyển dụng này.'});
-const vacancyInput=(refs={})=>({...emptyEntry('vacancy'),title_en:'English Teacher in Hanoi',title_vi:'Tuyển giáo viên tiếng Anh tại Hà Nội',summary_en:'A full-time teaching opportunity with a supportive school.',summary_vi:'Cơ hội giảng dạy toàn thời gian tại trường với nhiều hỗ trợ.',body_en:'Complete details about teaching duties, requirements and application support.',body_vi:'Thông tin đầy đủ về công việc giảng dạy, yêu cầu và hỗ trợ ứng tuyển.',data:{employer_name_en:'Independent School',category_slug:'public',location_slug:'hanoi',closes_on:'2099-12-31',contact_email:'recruiter@example.test',...refs}});
+const vacancyInput=(refs={})=>({...emptyEntry('vacancy'),title_en:'English Teacher in Hanoi',title_vi:'Tuyển giáo viên tiếng Anh tại Hà Nội',summary_en:'A full-time teaching opportunity with a supportive school.',summary_vi:'Cơ hội giảng dạy toàn thời gian tại trường với nhiều hỗ trợ.',body_en:'Complete details about teaching duties, requirements and application support.',body_vi:'Thông tin đầy đủ về công việc giảng dạy, yêu cầu và hỗ trợ ứng tuyển.',data:{hours:60,employer_name_en:'Independent School',category_slug:'public',location_slug:'hanoi',closes_on:'2099-12-31',contact_email:'recruiter@example.test',...refs}});
 async function publishedReferences(h){const records={};for(const kind of ['employer','category','location'])records[kind]=await h.adapter.createReference(kind,referenceInput(kind));return records;}
 async function publishVacancy(h,input){let record=await h.adapter.save(input,{expectedVersion:0});record=await h.adapter.transition(record.id,'review',{expectedVersion:record.version});return h.adapter.transition(record.id,'published',{expectedVersion:record.version});}
 

@@ -7,6 +7,15 @@ import {categoryOptions, locationOptions, resolveVacancyOption} from './jobs-vac
 const REFERENCE_KINDS = ['employer', 'category', 'location'];
 const unwrap = result => { if (result.error) throw result.error; return result.data; };
 const issueError = issues => Object.assign(new Error('jobs.publication_invalid'), {code: 'JOBS_VALIDATION', issues});
+export function contentValidationError(error) {
+  if (Array.isArray(error?.issues)) return error;
+  try {
+    const detail = JSON.parse(error?.details || error?.detail || '{}');
+    const issues = Array.isArray(detail) ? detail : detail.issues;
+    if (Array.isArray(issues) && issues.length) return Object.assign(issueError(issues), {cause:error});
+  } catch { /* Unstructured connection/authorization errors keep their original message. */ }
+  return error;
+}
 
 export function createJobsPublishingAdapter(db, {collections}) {
   const collectionFor = kind => collections.find(collection => collection.kind === kind);
@@ -38,22 +47,17 @@ export function createJobsPublishingAdapter(db, {collections}) {
     }
     return copy;
   }
-  function publicationError(error) {
-    if (Array.isArray(error?.issues)) return error;
-    try {
-      const detail = JSON.parse(error?.details || error?.detail || '{}');
-      const issues = Array.isArray(detail) ? detail : detail.issues;
-      if (Array.isArray(issues) && issues.length) return Object.assign(issueError(issues), {cause:error});
-    } catch { /* Unstructured connection/authorization errors keep their original message. */ }
-    return error;
-  }
   async function validatePublication(record) {
     const collection = collectionFor(record.kind);
     if (!collection) throw new Error('jobs.invalid_content');
     return validateEntry(normalizeVacancy(record), collection, true);
   }
   async function save(record, options = {}) {
-    return saveJobsContent(db, normalizeVacancy(record), {...options, automaticSlug: !!collectionFor(record.kind)?.automaticSlug});
+    try {
+      return await saveJobsContent(db, normalizeVacancy(record), {...options, automaticSlug: !!collectionFor(record.kind)?.automaticSlug});
+    } catch (error) {
+      throw contentValidationError(error);
+    }
   }
   async function transition(id, status, {expectedVersion} = {}) {
     if (status === 'review' || status === 'published') {
@@ -63,7 +67,7 @@ export function createJobsPublishingAdapter(db, {collections}) {
       if (issues.length) throw issueError(issues);
     }
     const result = await db.rpc('jobs_cms_transition', {p_id: id, p_status: status, p_expected_version: expectedVersion});
-    if (result.error) throw publicationError(responseError(result));
+    if (result.error) throw contentValidationError(responseError(result));
     return result.data;
   }
   async function createReference(kind, input) {

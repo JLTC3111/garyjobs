@@ -215,9 +215,10 @@ test('draft save keeps one original image and its crop settings', async () => {
     await pg.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
       create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      grant usage on schema auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
+      create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
+    grant usage on schema auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
       create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-      create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
+      create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,user_metadata jsonb);
       alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
     await pg.query('insert into auth.users values($1,$2,now())', [admin, 'crop@example.test']);
     const migrations = (await readdir(new URL('../supabase/migrations/', import.meta.url))).filter(file => file.endsWith('.sql')).sort();
@@ -233,7 +234,7 @@ test('draft save keeps one original image and its crop settings', async () => {
     for (const filename of migrations.slice(1)) await pg.exec(await readFile(new URL(`../supabase/migrations/${filename}`, import.meta.url), 'utf8'));
     await as(true);
     const one = async (sql, params = []) => (await pg.query(sql, params)).rows[0];
-    const draft = await one('select * from public.jobs_cms_save($1,null)', [{...emptyEntry('vacancy'), slug:'crop-photo', title_en:'Crop photo'}]);
+    const draft = await one('select * from public.jobs_cms_save($1,null)', [{...emptyEntry('vacancy'), slug:'crop-photo', title_en:'Crop photo', data:{hours:60}}]);
     const reserved = await one("select public.jobs_vacancy_image_reserve($1,'image/webp',128,1600,1200) as id", [draft.id]);
     await pg.exec('reset role');
     await pg.query("insert into storage.objects(bucket_id,name) values('jobs-vacancy-images',$1)", [reserved.id]);
@@ -242,18 +243,18 @@ test('draft save keeps one original image and its crop settings', async () => {
     await as(true);
     const crop = zoomedCrop(1600, 1200, coverCrop(1600, 1200), 1.5);
     const image = {id:reserved.id, width:1600, height:1200, alt_en:'Room', alt_vi:'Phòng', cover:true, crop};
-    const saved = await one('select * from public.jobs_cms_save($1,$2)', [{...draft, data:{vacancy_images:[image]}}, draft.version]);
+    const saved = await one('select * from public.jobs_cms_save($1,$2)', [{...draft, data:{...draft.data,vacancy_images:[image]}}, draft.version]);
     const stored = saved.data.vacancy_images[0];
     assert.equal(stored.id, reserved.id);
     for (const key of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(Number(stored.crop[key]) - crop[key]) < 0.00002, key);
     await assert.rejects(() => one('select * from public.jobs_cms_save($1,$2)', [{
-      ...saved, data:{vacancy_images:[{...image, crop:{x:0, y:0, w:1, h:1}}]},
+      ...saved, data:{...saved.data,vacancy_images:[{...image, crop:{x:0, y:0, w:1, h:1}}]},
     }, saved.version]), /vacancy_image_invalid/);
     await assert.rejects(() => one('select * from public.jobs_cms_save($1,$2)', [{
-      ...saved, data:{vacancy_images:[{...image, crop:{...crop, z:1}}]},
+      ...saved, data:{...saved.data,vacancy_images:[{...image, crop:{...crop, z:1}}]},
     }, saved.version]), /vacancy_image_invalid/);
     const plain = await one('select * from public.jobs_cms_save($1,$2)', [{
-      ...saved, data:{vacancy_images:[{...image, crop:undefined}]},
+      ...saved, data:{...saved.data,vacancy_images:[{...image, crop:undefined}]},
     }, saved.version]);
     assert.equal(plain.data.vacancy_images[0].crop, undefined);
     assert.equal(plain.data.vacancy_images[0].id, reserved.id);

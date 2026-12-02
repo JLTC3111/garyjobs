@@ -3,7 +3,7 @@ import {jobsConfig} from './jobs-config.js';
 import {createJobsPublicClient} from './jobs-public-data.js';
 import {isConflictResponse,responseError} from './conflict-response.js';
 import {attachCv, validateCv as validateCvFile} from './jobs-cv.js';
-import {createJobsPublishingAdapter} from './jobs-publishing-adapter.js';
+import {contentValidationError,createJobsPublishingAdapter} from './jobs-publishing-adapter.js';
 import {categoryOptions, locationOptions} from './jobs-vacancy-options.js';
 import {forgetVacancyImage, mountVacancyImageEditor, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
 import {editorialPhoto,optimizeImage} from './image-optimization.js';
@@ -43,7 +43,7 @@ export async function publicContent(){
 const fields=['hours','ages','salary_en','salary_vi','benefits_en','benefits_vi','requirements_en','requirements_vi','contact_email','source_url','employer_slug','category_slug','location_slug','closes_on'];
 const field=(key,en,vi,type='text',extra={})=>({key,label:{en,vi},type,...extra});
 export const collections=[
- {kind:'vacancy',label:{en:'Vacancies',vi:'Tin tuyển dụng'},automaticSlug:true,publicPath:'/jobs/',directPublish:true,publishTextFields:['title_en','body_en'],fields:[field('employer_name_en','Employer name (English)','Tên nhà tuyển dụng (tiếng Anh)','text',{required:true,maxLength:200}),field('employer_name_vi','Employer name (Vietnamese, optional)','Tên nhà tuyển dụng (tiếng Việt, không bắt buộc)','text',{maxLength:200}),field('category_slug','Job category','Danh mục việc làm','select',{options:categoryOptions,required:true,preservePublished:true,allowUnknownDraft:true,excludedValues:['british-council']}),field('location_slug','City / province','Thành phố / tỉnh','select',{options:locationOptions,required:true,preservePublished:true,allowUnknownDraft:true}),field('workplace_name','Workplace / branch (optional)','Nơi làm việc / chi nhánh (không bắt buộc)'),field('street_address','Street address (optional)','Địa chỉ đường phố (không bắt buộc)'),field('closes_on','Closing date','Hạn tuyển dụng','date',{required:true,minDate:'today'}),field('contact_email','Recruiter email','Email chuyên viên','email',{required:true,maxLength:254}),field('hours','Total monthly hours','Tổng số giờ mỗi tháng','number',{min:0}),field('flexible_hours','Flexible Hours','Giờ làm việc linh hoạt','checkbox',{enabledWhenEmptyOrZero:'data.hours',previewWhenChecked:true}),field('ages','Learner ages','Độ tuổi học sinh'),field('salary','Salary','Mức lương','text',{bilingual:true}),field('benefits','Benefits','Quyền lợi','textarea',{bilingual:true}),field('requirements','Requirements, one per line','Yêu cầu, mỗi dòng một mục','textarea',{bilingual:true}),field('source_url','Original source URL','Đường dẫn nguồn','url')]},
+ {kind:'vacancy',label:{en:'Vacancies',vi:'Tin tuyển dụng'},automaticSlug:true,publicPath:'/jobs/',directPublish:true,publishTextFields:['title_en','body_en'],fields:[field('employer_name_en','Employer name (English)','Tên nhà tuyển dụng (tiếng Anh)','text',{required:true,maxLength:200}),field('employer_name_vi','Employer name (Vietnamese, optional)','Tên nhà tuyển dụng (tiếng Việt, không bắt buộc)','text',{maxLength:200}),field('category_slug','Job category','Danh mục việc làm','select',{options:categoryOptions,required:true,preservePublished:true,allowUnknownDraft:true,excludedValues:['british-council']}),field('location_slug','City / province','Thành phố / tỉnh','select',{options:locationOptions,required:true,preservePublished:true,allowUnknownDraft:true}),field('workplace_name','Workplace / branch (optional)','Nơi làm việc / chi nhánh (không bắt buộc)'),field('street_address','Street address (optional)','Địa chỉ đường phố (không bắt buộc)'),field('closes_on','Closing date','Hạn tuyển dụng','date',{required:true,minDate:'today'}),field('contact_email','Recruiter email','Email chuyên viên','email',{required:true,maxLength:254}),field('hours','Total monthly hours','Tổng số giờ mỗi tháng','number',{min:0,positiveUnlessChecked:'data.flexible_hours'}),field('flexible_hours','Flexible Hours','Giờ làm việc linh hoạt','checkbox',{previewWhenChecked:true}),field('ages','Learner ages','Độ tuổi học sinh'),field('salary','Salary','Mức lương','text',{bilingual:true}),field('benefits','Benefits','Quyền lợi','textarea',{bilingual:true}),field('requirements','Requirements, one per line','Yêu cầu, mỗi dòng một mục','textarea',{bilingual:true}),field('source_url','Original source URL','Đường dẫn nguồn','url')]},
  {kind:'employer',automaticSlug:true,label:{en:'Employers',vi:'Nhà tuyển dụng'},requireBody:false,fields:[field('website','Website','Website','url'),field('logo_url','Logo URL','Đường dẫn logo','url')]},
  {kind:'category',automaticSlug:true,label:{en:'Job categories',vi:'Danh mục việc làm'},requireBody:false,fields:[]},
  {kind:'location',automaticSlug:true,label:{en:'Locations',vi:'Địa điểm'},requireBody:false,fields:[]},
@@ -72,7 +72,10 @@ export function createCmsAdapter(){return {
  },
  ...createJobsPublishingAdapter(db,{collections}),
  async revisions(id){return unwrap(await db.from('jobs_cms_revisions').select('id,version,status,created_at,snapshot').eq('entry_id',id).order('version',{ascending:false}).limit(100));},
- async restore(id,revisionId,{expectedVersion}={}){return unwrap(await db.rpc('jobs_cms_restore',{p_id:id,p_revision_id:revisionId,p_expected_version:expectedVersion}));},
+ async restore(id,revisionId,{expectedVersion}={}){
+  try{return unwrap(await db.rpc('jobs_cms_restore',{p_id:id,p_revision_id:revisionId,p_expected_version:expectedVersion}));}
+  catch(error){throw contentValidationError(error);}
+ },
  async withdraw(id,{expectedVersion}={}){
   const record=unwrap(await db.rpc('jobs_cms_withdraw',{p_id:id,p_expected_version:expectedVersion}));
   return {...record,jobs_public_content:null};

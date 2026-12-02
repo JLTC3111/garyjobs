@@ -69,18 +69,20 @@ function supabaseShape(pg,calls,reads,{failPublication}={}) {
     },
   };
 }
-async function setup({language='en',legacy=false,failPublication,prepare,mountVacancyImage,staffEligibility=true}={}) {
+async function setup({language='en',legacy=false,legacySchedule={hours:60},failPublication,prepare,mountVacancyImage,staffEligibility=true,protectedAdmin=false}={}) {
   const pg=new PGlite();
   await pg.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
     create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
       deleted_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
     grant usage on schema auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
+    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,user_metadata jsonb);
     alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
   await pg.query('insert into auth.users values($1,$2,now())',[admin,'vacancy-publisher@example.test']);
-  const migrations=(await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')&&(staffEligibility||file!=='20261117202945_staff_eligibility_assignment.sql')).sort();
+  const staffMigrations=['20261117202945_staff_eligibility_assignment.sql','20261125182549_jobs_staff_visibility_and_media_ownership.sql'];
+  const migrations=(await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')&&(staffEligibility||!staffMigrations.includes(file))).sort();
   await pg.exec(await readFile(new URL('../supabase/migrations/'+migrations[0],import.meta.url),'utf8'));
   await pg.query("insert into jobs_private.staff_members(user_id,role) values($1,'admin')",[admin]);
   const as=async (signedIn,user=admin)=>{await pg.exec('reset role');await pg.query("select set_config('request.jwt.claim.sub',$1,false)",[signedIn?user:'']);await pg.exec('set role '+(signedIn?'authenticated':'anon'));};
@@ -95,11 +97,12 @@ async function setup({language='en',legacy=false,failPublication,prepare,mountVa
     };
     const oldRecord=(kind,slug,data={})=>({...emptyEntry(kind),slug,title_en:'Legacy '+kind,title_vi:'Nội dung '+kind,summary_en:'Original English summary.',summary_vi:'Tóm tắt tiếng Việt ban đầu.',body_en:'Original detailed English content for this legacy record.',body_vi:'Nội dung tiếng Việt đầy đủ cho bản ghi ban đầu này.',data});
     for(const kind of ['employer','category','location'])await publish(oldRecord(kind,'legacy-'+kind));
-    original=await publish(oldRecord('vacancy','legacy-teacher',{employer_slug:'legacy-employer',category_slug:'legacy-category',location_slug:'legacy-location',contact_email:'legacy@example.test',closes_on:'2099-12-31'}));
+    original=await publish(oldRecord('vacancy','legacy-teacher',{employer_slug:'legacy-employer',category_slug:'legacy-category',location_slug:'legacy-location',contact_email:'legacy@example.test',closes_on:'2099-12-31',...legacySchedule}));
   }
   await pg.exec('reset role');
   try {
     for(const filename of migrations.slice(1))await pg.exec(await readFile(new URL('../supabase/migrations/'+filename,import.meta.url),'utf8'));
+    if(protectedAdmin)await pg.query('update jobs_private.staff_members set protected=true where user_id=$1',[admin]);
   }catch(error){await pg.close();throw error;}
   await as(true);
   const collections=await actualCollections(),calls=[],reads=[],db=supabaseShape(pg,calls,reads,{failPublication});
@@ -113,13 +116,13 @@ async function setup({language='en',legacy=false,failPublication,prepare,mountVa
   await controller.ready;
   const input=(key,value)=>{const control=root.querySelector(`[name="${key}"]`);assert.ok(control,key);control.value=value;control.dispatchEvent(new dom.window.Event(control.tagName==='SELECT'?'change':'input',{bubbles:true}));return control;};
   const click=async action=>{const control=root.querySelector(`[data-action="${action}"]`);assert.ok(control,action);assert.equal(control.disabled,false,`${action} must be enabled`);control.click();await settle();};
-  const fill=()=>{
+  const fill=(hours='60')=>{
     input('title_en','One action teacher');input('body_en','Teach English.');input('data.employer_name_en','Independent English School');
     for(const key of ['category_slug','location_slug']) {
       const select=root.querySelector(`[name="data.${key}"]`);assert.ok(select,key);
       const choice=[...select.options].find(option=>option.value&&!option.disabled);assert.ok(choice,key+' predefined choices');input('data.'+key,choice.value);
     }
-    input('data.contact_email','recruiter@example.test');input('data.closes_on','2099-12-31');
+    input('data.contact_email','recruiter@example.test');input('data.closes_on','2099-12-31');input('data.hours',hours);
   };
   return {pg,root,dom,controller,adapter,collections,calls,reads,one,as,input,click,fill,original,async close(){controller.destroy({force:true});dom.window.close();await pg.close();}};
 }
@@ -170,45 +173,114 @@ test('end-to-end: invalid publication focuses exact fields, keeps entered text a
   }finally{await h.close();}
 });
 
-test('Flexible Hours requires opt-in and survives draft, preview, edit and publication',async()=>{
-  const h=await setup({language:'vi'});
+test('Monthly hours block invalid drafts and publications, and Flexible Hours clears the error and persists null',async()=>{
+  const h=await setup();
   try{
     const toggle=()=>h.root.querySelector('[name="data.flexible_hours"]');
+    const hours=()=>h.root.querySelector('[name="data.hours"]');
+    const save=()=>h.root.querySelector('button[type="submit"]').click();
+    const error=()=>hours().nextElementSibling.textContent;
     const preview=()=>h.root.querySelector('[data-cms-preview]');
+    const message='Enter a valid number of monthly hours or select Flexible Hours.';
     await h.click('new');
-    h.fill();
+    h.fill('');
     assert.equal(toggle().checked,false);
+    assert.equal(toggle().disabled,false);
+    let scrolled;
+    h.dom.window.HTMLElement.prototype.scrollIntoView=function(options){scrolled={field:this.name,options};};
+    for(const value of ['', '0', '-1', 'several', '1e400']) {
+      h.input('data.hours',value);
+      save();
+      assert.equal(error(),message,value);
+      await h.click('publish');
+      assert.equal(error(),message,value);
+      assert.equal(hours().getAttribute('aria-invalid'),'true');
+      assert.equal(h.dom.window.document.activeElement,hours());
+      assert.deepEqual(scrolled,{field:'data.hours',options:{block:'center'}});
+    }
+    assert.equal(h.calls.filter(call=>['jobs_cms_save','jobs_cms_transition'].includes(call.name)).length,0);
+
+    h.input('data.hours','60.5');
+    assert.equal(error(),'');
+    assert.equal(hours().hasAttribute('aria-invalid'),false);
+    save();
+    await until(async()=>Boolean(await h.one("select id from public.jobs_cms_entries where kind='vacancy'")),'Save a fixed-hours draft');
+    const draft=await h.one("select id,data,version from public.jobs_cms_entries where kind='vacancy'");
+    assert.equal(draft.data.hours,60.5);
+    await until(()=>!hours().disabled,'Finish saving the fixed-hours draft');
+    await h.click('close');
+    await h.click('edit');
+    assert.equal(hours().value,'60.5');
     assert.equal(toggle().disabled,false);
     toggle().click();
     assert.equal(toggle().checked,true);
+    assert.equal(hours().disabled,true);
+    assert.equal(hours().value,'');
     assert.match(preview().querySelector('article[lang="vi"]').textContent,/Giờ làm việc linh hoạt/);
     assert.match(preview().querySelector('article[lang="en"]').textContent,/Flexible Hours/);
-    h.root.querySelector('[data-cms-editor]').dispatchEvent(new h.dom.window.Event('submit',{bubbles:true,cancelable:true}));
-    await until(async()=>Boolean(await h.one("select id from public.jobs_cms_entries where kind='vacancy'")),'Save a vacancy draft');
-    const draft=await h.one("select id,data from public.jobs_cms_entries where kind='vacancy'");
-    assert.equal(draft.data.flexible_hours,true);
-    assert.equal(draft.data.hours,null);
-
-    await settle();
+    save();
+    await until(async()=>(await h.one('select version from public.jobs_cms_entries where id=$1',[draft.id])).version>draft.version,'Save the flexible-hours edit');
+    const flexible=await h.one('select data from public.jobs_cms_entries where id=$1',[draft.id]);
+    assert.equal(flexible.data.flexible_hours,true);
+    assert.equal(flexible.data.hours,null);
+    await until(()=>!toggle().disabled,'Finish saving the flexible-hours draft');
     await h.click('close');
     await h.click('edit');
     assert.equal(toggle().checked,true);
-    h.input('data.hours','60');
-    assert.equal(toggle().checked,false);
-    assert.equal(toggle().disabled,true);
-    assert.doesNotMatch(preview().textContent,/Flexible Hours/);
-    h.input('data.hours','0');
-    assert.equal(toggle().checked,false);
-    assert.equal(toggle().disabled,false);
+    assert.equal(hours().disabled,true);
     toggle().click();
+    assert.equal(toggle().checked,false);
+    assert.equal(hours().disabled,false);
+    assert.doesNotMatch(preview().textContent,/Flexible Hours/);
+    const transitions=h.calls.filter(call=>call.name==='jobs_cms_transition').length;
+    await h.click('publish');
+    assert.equal(error(),message);
+    assert.equal(h.calls.filter(call=>call.name==='jobs_cms_transition').length,transitions);
+    toggle().click();
+    assert.equal(error(),'');
+    assert.equal(hours().hasAttribute('aria-invalid'),false);
     await h.click('publish');
     await until(async()=>Boolean(await h.one('select id from public.jobs_public_content where id=$1',[draft.id])),'Publish the flexible vacancy');
     await h.as(false);
     const live=await h.one('select * from public.jobs_public_content where id=$1',[draft.id]);
     assert.equal(live.data.flexible_hours,true);
-    assert.equal(live.data.hours,0);
+    assert.equal(live.data.hours,null);
     assert.equal(vacancyCard(live,0,[live]).flexibleHours,true);
-    assert.ok(validateEntry({...live,data:{...live.data,hours:60}},h.collections[0]).some(item=>item.field==='data.flexible_hours'));
+    assert.equal(vacancyCard(live,0,[live]).hours,null);
+  }finally{await h.close();}
+});
+
+test('Vacancy RPCs reject invalid hours and normalize flexible hours in drafts, revisions and published data',async()=>{
+  const h=await setup({legacy:true,legacySchedule:{}});
+  const save=(record,version=null)=>h.one('select * from public.jobs_cms_save($1,$2)',[record,version]);
+  const publish=record=>h.one("select * from public.jobs_cms_transition($1,'published',$2)",[record.id,record.version]);
+  const invalidHours=error=>error.code==='23514'&&JSON.parse(error.detail).issues.some(issue=>issue.code==='cms-hours-invalid'&&issue.field==='data.hours');
+  const input={...emptyEntry('vacancy'),slug:'rpc-teacher',title_en:'RPC teacher',body_en:'Teach English.',
+    data:{employer_name_en:'Independent School',category_slug:'public',location_slug:'hanoi',contact_email:'recruiter@example.test',closes_on:'2099-12-31'}};
+  try {
+    await assert.rejects(()=>publish(h.original),invalidHours);
+    assert.equal((await h.one('select version from public.jobs_public_content where id=$1',[h.original.id])).version,h.original.version);
+    // Simulate a draft left by the old editor with Flexible Hours and zero.
+    await h.pg.exec('reset role');
+    await h.pg.query("update public.jobs_cms_entries set data=data || $2::jsonb where id=$1",[h.original.id,{hours:0,flexible_hours:true}]);
+    await h.as(true);
+    const republished=await publish(h.original);
+    assert.equal(republished.data.hours,null);
+    assert.equal((await h.one('select data from public.jobs_public_content where id=$1',[republished.id])).data.hours,null);
+    for(const hours of [undefined, null, '', 0, -1, 'many', 'Infinity', '1e400', '0x20', true, [40]]) {
+      const record={...input,data:{...input.data,hours,flexible_hours:false}};
+      assert.ok(validateEntry(record,h.collections[0]).some(issue=>issue.code==='cms-hours-invalid'));
+      await assert.rejects(()=>save(record),invalidHours);
+    }
+    const fixed=await save({...input,data:{...input.data,hours:'75.25'}});
+    assert.equal(fixed.data.hours,75.25);
+    await assert.rejects(()=>save({...fixed,data:{...fixed.data,hours:0}},fixed.version),invalidHours);
+    const flexible=await save({...fixed,data:{...fixed.data,flexible_hours:true,hours:75.25}},fixed.version);
+    assert.equal(flexible.data.hours,null);
+    const live=await publish(flexible);
+    assert.equal(live.data.hours,null);
+    assert.deepEqual((await h.one('select data from public.jobs_public_content where id=$1',[live.id])).data,live.data);
+    assert.deepEqual((await h.one('select snapshot from public.jobs_cms_revisions where entry_id=$1 and version=$2',[live.id,live.version])).snapshot.data,live.data);
   }finally{await h.close();}
 });
 
@@ -242,7 +314,7 @@ test('featured image migration works without the optional staff eligibility migr
     await h.pg.query("insert into jobs_private.staff_members(user_id,role) values($1,'editor')",[uploader]);
     await h.as(true,uploader);
     const draft=await h.one('select * from public.jobs_cms_save($1,null)',[
-      {...emptyEntry('vacancy'),slug:'image-migration-fixture',title_en:'Test vacancy'},
+      {...emptyEntry('vacancy'),slug:'image-migration-fixture',title_en:'Test vacancy',data:{hours:60}},
     ]);
     const {id}=await h.one("select public.jobs_vacancy_image_reserve($1,'image/png',128,32,32) as id",[draft.id]);
     const finalize='select public.jobs_vacancy_image_ready($1) as ready';
@@ -339,7 +411,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
   });
   const call=(query,options)=>handler(new Request(origin+'/functions/v1/jobs-vacancy-image?'+query,options));
   const send=(id,file)=>call('vacancy='+id,{method:'POST',body:file,headers:{authorization:'Bearer test-staff','content-type':file.type}});
-  h=await setup({mountVacancyImage:(root,options)=>mountVacancyImageEditor(root,{
+  h=await setup({protectedAdmin:true,mountVacancyImage:(root,options)=>mountVacancyImageEditor(root,{
     ...options,preview:async id=>origin+'/'+id,
     async upload(id,file,reportProgress){
       reportProgress(.5);progressSeen.push(root.querySelector('progress').value);
@@ -466,7 +538,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
       {...saved,data:{...saved.data,vacancy_image:{id:first,width:1,height:1,alt_en:'Forged dimensions',alt_vi:''}}},saved.version,
     ]),/vacancy_image_invalid/);
     await assert.rejects(()=>h.one('select * from public.jobs_cms_save($1,0)',[
-      {...emptyEntry('vacancy'),slug:'another-draft',title_en:'Another vacancy',data:{vacancy_image:{
+      {...emptyEntry('vacancy'),slug:'another-draft',title_en:'Another vacancy',data:{hours:60,vacancy_image:{
         id:first,width:32,height:32,alt_en:'Image from another vacancy',alt_vi:'',
       }}},
     ]),/vacancy_image_invalid/);
@@ -486,11 +558,11 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     assert.equal(h.root.querySelector(`[data-removed-image="${first}"]`),null);
 
     const legacy=await h.one('select * from public.jobs_cms_save($1,0)',[
-      {...emptyEntry('vacancy'),slug:'legacy-photo',title_en:'Legacy photo'},
+      {...emptyEntry('vacancy'),slug:'legacy-photo',title_en:'Legacy photo',data:{hours:60}},
     ]);
     const legacyUpload=await (await send(legacy.id,file)).json();
     await h.one('select * from public.jobs_cms_save($1,$2)',[{
-      ...legacy,data:{vacancy_image:{...legacyUpload,alt_en:'Legacy room',alt_vi:'Phòng cũ'}},
+      ...legacy,data:{...legacy.data,vacancy_image:{...legacyUpload,alt_en:'Legacy room',alt_vi:'Phòng cũ'}},
     },legacy.version]);
     const legacyStored=await h.one('select * from public.jobs_cms_entries where id=$1',[legacy.id]);
     assert.equal(legacyStored.data.vacancy_image,undefined);
@@ -601,7 +673,7 @@ test('end-to-end: delayed legacy preparation cannot replace a newer draft after 
 
 test('end-to-end: an invalid existing category remains saveable as draft but Publish requires its correction',async()=>{
   const h=await setup();try {
-    const input={...emptyEntry('vacancy'),title_en:'A vacancy needing category correction',body_en:'Teach English.',data:{employer_name_en:'British Council',category_slug:'british-council',location_slug:'hanoi',contact_email:'recruiter@example.test',closes_on:'2099-12-31'}};
+    const input={...emptyEntry('vacancy'),title_en:'A vacancy needing category correction',body_en:'Teach English.',data:{hours:60,employer_name_en:'British Council',category_slug:'british-council',location_slug:'hanoi',contact_email:'recruiter@example.test',closes_on:'2099-12-31'}};
     const saved=await h.adapter.save(input,{expectedVersion:0});
     await h.controller.refresh();await h.click('edit');h.input('body_en','The draft can keep its category until it is corrected.');
     h.root.querySelector('form').dispatchEvent(new h.dom.window.Event('submit',{bubbles:true,cancelable:true}));await settle();

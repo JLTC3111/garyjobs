@@ -34,6 +34,7 @@ const additional = {
   referenceKindCategory: ['job category', 'danh mục việc làm'],
   referenceKindLocation: ['location', 'địa điểm'],
   emailInvalid: ['Enter a valid email address.', 'Nhập địa chỉ email hợp lệ.'],
+  hoursInvalid: ['Enter a valid number of monthly hours or select Flexible Hours.', 'Nhập số giờ làm việc mỗi tháng hợp lệ hoặc chọn Giờ làm việc linh hoạt.'],
   datePast: ['Choose today or a later closing date.', 'Chọn hạn tuyển dụng từ hôm nay trở đi.'],
 
   automaticUrl: ['Generated URL', 'Đường dẫn tự động'],
@@ -48,6 +49,7 @@ export function validationText(issue, language) {
   if (issue.code === 'cms-text-too-short') return (vi ? `Nhập ít nhất ${params.minimum} ký tự (hiện có ${params.count}).` : `Enter at least ${params.minimum} characters (currently ${params.count}).`) + (params.language ? ` (${params.language})` : '');
   if (issue.code === 'cms-text-too-long') return vi ? `Nhập tối đa ${params.maximum} ký tự (hiện có ${params.count}).` : `Use at most ${params.maximum} characters (currently ${params.count}).`;
   if (issue.code === 'cms-email-invalid') return cmsText('emailInvalid', language);
+  if (issue.code === 'cms-hours-invalid') return cmsText('hoursInvalid', language);
   if (issue.code === 'cms-date-past') return cmsText('datePast', language);
   const kindKey = {employer: 'referenceKindEmployer', category: 'referenceKindCategory', location: 'referenceKindLocation'}[params.kind];
   const kind = kindKey ? cmsText(kindKey, language) : (vi ? 'mục liên quan' : 'related entry');
