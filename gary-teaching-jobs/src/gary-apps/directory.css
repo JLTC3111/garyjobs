@@ -1,0 +1,243 @@
+/* Gary Home's directory layout with the public Jobs typography and palette. */
+.gary-apps-directory {
+  --gary-app-ink: var(--jobs-ink);
+  --gary-app-muted: var(--jobs-muted);
+  --gary-app-surface: var(--jobs-surface);
+  --gary-app-raised: var(--jobs-raised);
+  --gary-app-hover: var(--jobs-soft);
+  --gary-app-line: var(--jobs-line);
+  --gary-app-action: var(--jobs-action);
+  --gary-app-action-ink: var(--jobs-action-ink);
+  --gary-app-focus: var(--jobs-focus);
+  --gary-app-shadow: var(--jobs-platform-shadow);
+  --gary-platform-home: var(--jobs-platform-home);
+  --gary-platform-jobs: var(--jobs-platform-jobs);
+  --gary-platform-visa: var(--jobs-platform-visa);
+  --gary-app-heading-font: var(--serif);
+  --gary-app-heading-weight: 400;
+  --gary-app-body-font: var(--sans);
+
+  container: gary-directory / inline-size;
+  padding-block: clamp(3.5rem, 6vw, 6rem);
+  color: var(--gary-app-ink);
+  font-family: var(--gary-app-body-font);
+  text-align: start;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.gary-apps-directory .gary-app-home { --gary-app-accent: var(--gary-platform-home); }
+.gary-apps-directory .gary-app-jobs { --gary-app-accent: var(--gary-platform-jobs); }
+.gary-apps-directory .gary-app-visa { --gary-app-accent: var(--gary-platform-visa); }
+
+.gary-apps-heading {
+  display: grid;
+  gap: clamp(.9375rem, 3cqi, 3.125rem);
+  align-items: end;
+  margin-block-end: clamp(1.25rem, 2.5cqi, 1.6875rem);
+}
+.gary-apps-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: .5625rem;
+  color: var(--gary-app-muted);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+}
+.gary-apps-heading h2 {
+  margin: .75rem 0 0;
+  color: var(--gary-app-ink);
+  font: var(--gary-app-heading-weight) clamp(1.9375rem, 4.2cqi, 2.6875rem)/1.22 var(--gary-app-heading-font);
+  letter-spacing: -.035em;
+  white-space: pre-line;
+}
+.gary-apps-heading > p {
+  max-inline-size: 45ch;
+  margin: 0;
+  color: var(--gary-app-muted);
+  font-size: clamp(1rem, 1.6cqi, 1.0625rem);
+  line-height: 1.7;
+}
+
+.gary-apps-goals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(.5rem, 1cqi, .625rem);
+  margin-block-end: clamp(1.25rem, 2.5cqi, 1.6875rem);
+}
+.gary-apps-directory :is(.gary-apps-goals > a, .gary-app-card li > a, .gary-app-visit) {
+  display: flex;
+  align-items: center;
+  gap: clamp(.375rem, 1cqi, .625rem);
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  color: var(--gary-app-action);
+  font-size: clamp(.875rem, 1.5cqi, .9375rem);
+  line-height: 1.45;
+  text-decoration: none;
+}
+.gary-apps-directory :is(.gary-apps-goals > a, .gary-app-card li > a, .gary-app-visit):is(:hover, :focus-visible) {
+  background-color: var(--gary-app-hover);
+  color: var(--gary-app-ink);
+}
+.gary-apps-directory :is(.gary-apps-goals > a, .gary-app-card li > a, .gary-app-visit):active {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.gary-apps-directory a:focus-visible {
+  outline: 3px solid var(--gary-app-focus);
+  outline-offset: 3px;
+}
+.gary-apps-directory svg { flex: none; }
+.gary-apps-directory .gary-app-direction {
+  inline-size: clamp(.75rem, 1.5cqi, 1rem);
+  block-size: auto;
+}
+.gary-apps-directory .gary-apps-goals > a {
+  max-inline-size: 100%;
+  padding: .4375rem clamp(.5rem, 1.3cqi, .875rem);
+  border: 1px solid var(--gary-app-line);
+  border-radius: 999px;
+  background-color: var(--gary-app-surface);
+}
+.gary-apps-directory .gary-apps-goals > a:is(:hover, :focus-visible) { border-color: var(--gary-app-accent); }
+.gary-apps-goals > a > svg:first-child { inline-size: clamp(1rem, 2.4cqi, 1.25rem); block-size: auto; }
+.gary-apps-goals [data-gary-brand-mark] { color: var(--gary-app-accent); }
+
+.gary-apps-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(.875rem, 1.8cqi, 1.125rem);
+}
+.gary-app-card {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding: clamp(1.125rem, 2.2cqi, 1.5rem);
+  border: 1px solid var(--gary-app-line);
+  border-radius: .625rem;
+  background-color: var(--gary-app-surface);
+}
+.gary-app-card[data-current="true"] {
+  border-color: var(--gary-app-action);
+  background-color: color-mix(in srgb, var(--gary-app-action) 4%, var(--gary-app-surface));
+}
+.gary-app-card:focus-within {
+  border-color: var(--gary-app-accent);
+  box-shadow: var(--gary-app-shadow);
+}
+.gary-app-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(.625rem, 1.4cqi, .875rem);
+  margin-block-end: clamp(.875rem, 1.8cqi, 1.125rem);
+}
+.gary-app-card-identity { display: grid; flex: 1 1 8rem; min-inline-size: 0; gap: .1875rem; }
+.gary-apps-directory .gary-app-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: clamp(2.75rem, 5.3cqi, 3.125rem);
+  aspect-ratio: 1;
+  border: 1px solid var(--gary-app-line);
+  background: var(--gary-app-surface);
+  color: var(--gary-app-accent);
+}
+.gary-app-card .gary-app-mark svg { inline-size: clamp(1.75rem, 4cqi, 2.25rem); block-size: auto; }
+.gary-app-card.gary-app-home .gary-app-mark { border-radius: 4px 14px 4px 4px; }
+.gary-app-card.gary-app-jobs .gary-app-mark { border-radius: 2px; border-block-end-width: 3px; }
+.gary-app-card.gary-app-visa .gary-app-mark { border-radius: 11px 3px 11px 3px; border-width: 3px; border-style: double; }
+.gary-app-card .gary-app-sector {
+  color: var(--gary-app-muted);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.gary-apps-directory .gary-app-name {
+  margin: 0;
+  color: var(--gary-app-ink);
+  font: 600 clamp(1.0625rem, 2cqi, 1.25rem)/1.3 var(--gary-app-body-font);
+  letter-spacing: -.02em;
+}
+.gary-apps-directory .gary-app-menu-host, .gary-app-current {
+  color: var(--gary-app-muted);
+  font-size: .75rem;
+  line-height: 1.5;
+}
+.gary-app-current {
+  justify-self: start;
+  padding: .125rem .375rem;
+  border-radius: .25rem;
+  background-color: var(--gary-app-raised);
+  color: var(--gary-app-action);
+  font-weight: 600;
+}
+.gary-apps-directory .gary-app-headline {
+  margin: 0 0 .4375rem;
+  color: var(--gary-app-ink);
+  font-size: clamp(1rem, 1.7cqi, 1.0625rem);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.gary-apps-directory .gary-app-description { margin: 0; color: var(--gary-app-muted); font-size: 1rem; line-height: 1.6; }
+.gary-app-card ul {
+  margin: clamp(.875rem, 1.7cqi, 1.125rem) 0 clamp(.75rem, 1.5cqi, 1rem);
+  padding: 0;
+  border-block-start: 1px solid var(--gary-app-line);
+  list-style: none;
+}
+.gary-app-card li { border-block-end: 1px solid var(--gary-app-line); }
+.gary-apps-directory .gary-app-card li > a { justify-content: space-between; padding: .4375rem .25rem; }
+.gary-apps-directory .gary-app-card li > a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .2em; }
+.gary-apps-directory .gary-app-visit {
+  align-self: flex-start;
+  justify-content: space-between;
+  max-inline-size: 100%;
+  margin-block-start: auto;
+  padding: .5625rem clamp(.625rem, 1.3cqi, .875rem);
+  border: 1px solid transparent;
+  border-radius: .375rem;
+  background-color: var(--gary-app-raised);
+  font-weight: 600;
+}
+.gary-apps-directory .gary-app-visit:is(:hover, :focus-visible) { border-color: var(--gary-app-action); }
+.gary-apps-directory [data-current="true"] .gary-app-visit {
+  background-color: var(--gary-app-action);
+  color: var(--gary-app-action-ink);
+}
+.gary-apps-directory [data-current="true"] .gary-app-visit:is(:hover, :focus-visible) {
+  background-color: var(--gary-app-ink);
+  color: color-mix(in srgb, var(--gary-app-action-ink) 90%, var(--gary-app-ink));
+}
+
+@container gary-directory (min-width: 54rem) {
+  .gary-apps-heading { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .gary-apps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  /* Let a wrapped label grow its row across all three cards. */
+  @supports (grid-template-rows: subgrid) {
+    .gary-app-card { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; }
+    .gary-apps-directory .gary-app-visit { align-self: stretch; justify-self: start; margin-block-start: 0; }
+  }
+}
+@container gary-directory (max-width: 32rem) {
+  .gary-apps-goals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gary-apps-directory .gary-apps-goals > a { justify-content: center; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .gary-app-card:hover { border-color: var(--gary-app-accent); box-shadow: var(--gary-app-shadow); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gary-apps-directory a {
+    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease,
+      box-shadow 180ms ease, transform 180ms ease;
+  }
+  .gary-apps-directory a:active { transform: translateY(1px); }
+  .gary-app-card { transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, transform 220ms ease; }
+  @media (hover: hover) and (pointer: fine) {
+    .gary-app-card:hover { transform: translateY(-2px); }
+  }
+}

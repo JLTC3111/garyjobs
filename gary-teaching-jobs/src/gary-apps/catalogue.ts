@@ -58,3 +58,16 @@ export function garyAppHref(appId: GaryAppId, path = "/", currentApp?: GaryAppId
   if (target.origin !== new URL(app.url).origin) throw new Error("Service links must stay on the chosen Gary site");
   return appId === currentApp ? target.pathname + target.search + target.hash : target.href;
 }
+
+export function garyDirectoryHref(appId: GaryAppId, path: string, currentApp: GaryAppId | undefined, language: GaryLanguage) {
+  const href = garyAppHref(appId, path, currentApp);
+  if (appId === currentApp) return href === "/" ? "#main" : href.startsWith("/#") ? href.slice(1) : href;
+
+  const target = new URL(href);
+  if (appId === "home") target.pathname = `/${language}${target.pathname === "/" ? "" : target.pathname}`;
+  if (appId === "visa") {
+    if (language === "vi") target.pathname = "/vi";
+    else target.searchParams.set("lang", language);
+  }
+  return target.href;
+}

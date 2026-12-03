@@ -33,12 +33,13 @@ const vacancyStyles = [
 const vacancyStyleKey = 'gary-jobs-vacancy-style';
 function validVacancyStyle(value) { return vacancyStyles.some(([style])=>style===value) ? value : 'original'; }
 let vacancyStyle=validVacancyStyle(readStored(vacancyStyleKey,'original'));
-const explicitVacancyLanguage=vacancySlug(location.pathname)&&new URL(location.href).searchParams.get('lang');
+const requestedLanguage=new URL(location.href).searchParams.get('lang');
 const initialLanguage=document.documentElement.hasAttribute('data-server-vacancy')?document.documentElement.lang:
-  explicitVacancyLanguage||readStored('gary-language',document.documentElement.lang);
+  ['en','vi'].includes(requestedLanguage)?requestedLanguage:readStored('gary-language',document.documentElement.lang);
 const state = { lang: initialLanguage === 'vi' ? 'vi' : 'en', category: 'all', location: 'all', keyword: '', expanded: false, saved: new Set(readStored('gary-saved-jobs', []).filter?.(id => typeof id === 'string') || []) };
 let photoGalleryMount;
 let glassHeroMount;
+let serviceDirectoryMount;
 let headerApps = [];
 let preferencesOpen = false;
 function clearHeaderApps() {
@@ -171,6 +172,8 @@ function renderPage() {
   const preferenceFocus=$('.jobs-preferences-panel')?.contains(document.activeElement)?document.activeElement.dataset.preferenceFocus:null;
   const previousHub=$('#jobs-glass-hero');
   const previousMosaic=$('#jobs-hero-mosaic');
+  const previousDirectory=$('#gary-apps-directory-slot');
+  const directoryFocus=previousDirectory?.contains(document.activeElement)?document.activeElement:null;
   const previousAccount=$('#public-account');
   const accountFocus=previousAccount?.contains(document.activeElement)?document.activeElement:null;
   $('#vacancy-public-header .site-header')?.remove();
@@ -244,6 +247,7 @@ function renderPage() {
         <button type="button" class="support-card-main support-cta" data-action="service" data-id="${id}"><span>${pick(cta)}</span>${arrow()}</button>
       </article>`).join('')}</div></div></section>
       <section class="community-section"><div class="container community-top"><div><p class="eyebrow">${t('TEACHERS. TRAVELERS. YOUR PEOPLE.', 'GIÁO VIÊN. NGƯỜI KHÁM PHÁ. CỘNG ĐỒNG CỦA BẠN.')}</p><h2>${t('A place to <em>belong.</em>', 'Một nơi để <em>gắn kết.</em>')}</h2></div><a class="text-button" href="https://www.facebook.com/vnenglishteachingjobs/" target="_blank" rel="noopener noreferrer">${t('Meet the community', 'Gặp gỡ cộng đồng')} ${arrow()}</a></div><div class="community-gallery container">${[5,1,4,2,3].map((n,i)=>`<figure><img src="assets/community-${n}.webp" alt="${pick([['Gary Agency community members sharing a meal', 'Thành viên cộng đồng Gary Agency dùng bữa cùng nhau'],['Teachers visiting an agency partner', 'Giáo viên gặp gỡ đối tác'],['Friends exploring Vietnam by boat', 'Bạn bè khám phá Việt Nam bằng thuyền'],['A teacher and agency partner', 'Giáo viên và đối tác'],['Gary Agency community gathering', 'Buổi gặp mặt cộng đồng Gary Agency']][i])}" loading="lazy" width="600" height="600"></figure>`).join('')}</div><div class="container community-bottom"><span>${icon('heart')}${t('Real moments. Real connections. A life of your own.', 'Khoảnh khắc thật. Kết nối thật. Cuộc sống của riêng bạn.')}</span><a class="inline-link" href="https://www.facebook.com/vnenglishteachingjobs/" target="_blank" rel="noopener noreferrer">@vnenglishteachingjobs ${arrow()}</a></div></section>
+      <div id="gary-apps-directory-slot"></div>
       <section id="questions" class="faq-section section-pad"><div class="container faq-grid"><div><p class="eyebrow">${t('A FEW THINGS YOU MIGHT BE WONDERING', 'MỘT VÀI ĐIỀU BẠN CÓ THỂ MUỐN BIẾT')}</p><h2>${t('Big questions.<br><em>Straight answers.</em>', 'Câu hỏi lớn.<br><em>Giải đáp rõ ràng.</em>')}</h2><p class="body-copy">${t('Still have something on your mind?<br>We’re just a conversation away.', 'Vẫn còn điều bạn muốn hỏi?<br>Chúng tôi luôn sẵn lòng trò chuyện.')}</p><button class="text-button" data-action="contact">${t('Ask our team', 'Hỏi đội ngũ của chúng tôi')} ${arrow()}</button></div><div class="faq-list">${[
         [['Is there a fee to find a teaching job?', 'Tìm việc giảng dạy có mất phí không?'], ['No. Gary Agency does not charge teachers a commission or job placement fee. Separate services, such as visas, document processing or housing, may have their own costs. Ask your recruiter for the details before you commit.', 'Không. Gary Agency không thu hoa hồng hoặc phí giới thiệu việc làm của giáo viên. Các dịch vụ riêng như visa, xử lý giấy tờ hoặc nhà ở có thể có chi phí riêng. Hãy hỏi chuyên viên chi tiết trước khi quyết định.']],
         [['What qualifications will I need?', 'Tôi cần những bằng cấp gì?'], ['Requirements vary by school and role. Many published listings ask for a bachelor’s degree, a TEFL, TESOL or CELTA teaching certificate, and a short introduction video. Some roles have additional language or applicant requirements. Every role’s details are available in its listing.', 'Yêu cầu tùy thuộc trường và vị trí. Nhiều tin yêu cầu bằng cử nhân, chứng chỉ TEFL, TESOL hoặc CELTA và video giới thiệu ngắn. Một số vị trí có điều kiện bổ sung về ngôn ngữ hoặc ứng viên. Xem chi tiết trong từng tin.']],
@@ -259,6 +263,13 @@ function renderPage() {
     $('#public-account').replaceWith(previousAccount);
   }
   if(previousMosaic)$('#jobs-hero-mosaic').replaceWith(previousMosaic);
+  const directory=$('#gary-apps-directory-slot');
+  if(previousDirectory&&serviceDirectoryMount){
+    directory.replaceWith(previousDirectory);
+    serviceDirectoryMount.update?.({language:state.lang});
+  }else{
+    serviceDirectoryMount=mountGaryApps(directory,{kind:'directory',language:state.lang,className:'container'});
+  }
   if(previousHub&&glassHeroMount){$('#jobs-glass-hero').replaceWith(previousHub);glassHeroMount.update?.({locale:state.lang,guidesTarget:managedRecords?.some(record=>record.kind==='guide')?'#published-guides':'#questions'})}
   else if(typeof mountGlassHero==='function')glassHeroMount=mountGlassHero($('#jobs-glass-hero'),{locale:state.lang,guidesTarget:managedRecords?.some(record=>record.kind==='guide')?'#published-guides':'#questions'});
   renderThemeControls();
@@ -272,6 +283,7 @@ function renderPage() {
   syncVacancyRoute();
   syncHoloBackground();
   syncPublishedLattice();
+  directoryFocus?.focus({preventScroll:true});
   accountFocus?.focus({preventScroll:true});
   if($('#vacancy-gallery')?.open) renderVacancyGallery();
   if(preferencesOpen&&preferenceFocus)$(`[data-preference-focus="${preferenceFocus}"]`)?.focus({preventScroll:true});
@@ -841,6 +853,11 @@ document.addEventListener('click',event=>{
       const reference=$('#detail-dialog[open] .vacancy-workspace')?.dataset.vacancy;
       state.keyword=$('#keyword')?.value??state.keyword;state.location=$('#location')?.value??state.location;
       const y=window.scrollY;state.lang=next==='vi'?'vi':'en';persist('gary-language',state.lang);renderPage();
+      const url=new URL(location.href);
+      if(url.pathname==='/'&&url.searchParams.has('lang')){
+        url.searchParams.delete('lang');
+        history.replaceState(history.state,'',url);
+      }
       if(reference&&!routeDialog)openJob(reference,{navigate:false});
       window.scrollTo({top:y,behavior:'instant'});
     }

@@ -2,37 +2,65 @@
 
 import { useEffect, useId, useRef, useState, type AnchorHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, BriefcaseBusiness, ChevronDown, Compass, House, LayoutGrid, PlaneTakeoff } from "lucide-react";
-import { GARY_APPS, GARY_GOALS, garyAppHref, type GaryAppId, type GaryCopy, type GaryLanguage } from "./catalogue";
+import { GARY_APPS, GARY_GOALS, garyAppHref, garyDirectoryHref, type GaryAppId, type GaryCopy, type GaryLanguage } from "./catalogue";
+import { garyAppBrands } from "./brand-adapter.js";
 
 type AnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
 type SharedProps = { language: GaryLanguage; currentApp?: GaryAppId; className?: string; renderLink?: (props: AnchorProps) => ReactNode };
 const appIcons = { home: House, jobs: BriefcaseBusiness, visa: PlaneTakeoff };
-const goalIcons = { ...appIcons, travel: Compass };
+const appNames = { home: "Gary Home", jobs: "Gary Teaching Jobs", visa: "Gary Visa Service" };
 const text = (copy: GaryCopy, language: GaryLanguage) => copy[language];
 const copy = (language: GaryLanguage, en: string, vi: string) => language === "vi" ? vi : en;
 
-function AppLink({ app, path = "/", language, currentApp, renderLink, children, ...props }: SharedProps & AnchorHTMLAttributes<HTMLAnchorElement> & { app: GaryAppId; path?: string }) {
+type AppLinkProps = SharedProps & AnchorHTMLAttributes<HTMLAnchorElement> & { app: GaryAppId; path?: string; directory?: boolean };
+
+function AppLink({ app, path = "/", language, currentApp, renderLink, children, directory, ...props }: AppLinkProps) {
   const external = app !== currentApp;
-  const anchor: AnchorProps = { ...props, href: garyAppHref(app, path, currentApp), target: external ? "_blank" : undefined, rel: external ? "noopener noreferrer" : undefined };
+  const href = directory ? garyDirectoryHref(app, path, currentApp, language) : garyAppHref(app, path, currentApp);
+  const anchor: AnchorProps = { ...props, href, target: external ? "_blank" : undefined, rel: external ? "noopener noreferrer" : undefined };
   anchor.children = <>{children}{external && <span className="gary-apps-sr">{copy(language, " (opens in a new tab)", " (mở trong thẻ mới)")}</span>}</>;
   return renderLink ? renderLink(anchor) : <a {...anchor}/>;
+}
+
+function GaryBrandIcon({ app, size = 36 }: { app: GaryAppId; size?: number }) {
+  return <svg data-gary-brand-mark={app} aria-hidden="true" focusable="false" viewBox="0 0 40 40"
+    width={size} height={size} fill="none" stroke="currentColor" strokeWidth={size < 30 ? 2.4 : 1.7}
+    strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: garyAppBrands[app].paths }}/>;
+}
+
+function DirectoryLink({ children, mark, ...props }: AppLinkProps & { mark?: ReactNode }) {
+  const Direction = props.app === props.currentApp ? ArrowRight : ArrowUpRight;
+  return <AppLink {...props} directory>{mark}<span>{children}</span><Direction className="gary-app-direction" size={15} aria-hidden="true"/></AppLink>;
 }
 
 export function GaryAppsDirectory({ language, currentApp, className = "", renderLink }: SharedProps) {
   const id = useId(), shared = { language, currentApp, renderLink };
   return <section className={`gary-apps-directory ${className}`} id="gary-services" aria-labelledby={id}>
     <header className="gary-apps-heading"><div><span className="gary-apps-eyebrow"><LayoutGrid size={15} aria-hidden="true"/>{copy(language, "THE GARY NETWORK", "HỆ THỐNG DỊCH VỤ GARY")}</span><h2 id={id}>{copy(language, "Your next chapter.\nA little support for every step.", "Chương mới của bạn.\nĐồng hành trên từng bước đi.")}</h2></div><p>{copy(language, "A home, a teaching role, a visa or a new place to explore. Choose the Gary site that fits your plans.", "Tìm nhà, công việc giảng dạy, hỗ trợ visa hay một nơi để khám phá. Chọn trang Gary phù hợp với kế hoạch của bạn.")}</p></header>
-    <nav className="gary-apps-goals" aria-label={copy(language, "What would you like to do?", "Bạn muốn tìm dịch vụ gì?")}>{GARY_GOALS.map(goal => {
-      const Icon = goalIcons[goal.id];
-      return <AppLink key={goal.id} {...shared} app={goal.app} path={goal.path}><Icon size={16} aria-hidden="true"/>{text(goal.label, language)}<ArrowUpRight size={14} aria-hidden="true"/></AppLink>;
-    })}</nav>
+    <nav className="gary-apps-goals" aria-label={copy(language, "What would you like to do?", "Bạn muốn tìm dịch vụ gì?")}>
+      {GARY_GOALS.map(goal => <DirectoryLink key={goal.id} {...shared} app={goal.app} path={goal.path} className={`gary-app-${goal.app}`}
+        mark={goal.id === "travel" ? <Compass size={18} aria-hidden="true"/> : <GaryBrandIcon app={goal.app} size={20}/>}>
+        {text(goal.label, language)}
+      </DirectoryLink>)}
+    </nav>
     <div className="gary-apps-grid">{GARY_APPS.map(app => {
-      const Icon = appIcons[app.id];
-      return <article key={app.id} className={`gary-app-card gary-app-${app.id}`} data-current={app.id === currentApp}>
-        <div className="gary-app-card-top"><span className="gary-app-mark" aria-hidden="true"><Icon size={24} strokeWidth={1.6}/></span><span>{app.id === currentApp ? copy(language, "THIS SITE", "TRANG HIỆN TẠI") : app.host}</span></div>
-        <p className="gary-app-name">{text(app.name, language)}</p><h3>{text(app.headline, language)}</h3><p className="gary-app-description">{text(app.description, language)}</p>
-        <ul>{app.services.map((service, index) => <li key={index}><AppLink {...shared} app={app.id} path={service.path}><span>{text(service.label, language)}</span><ArrowUpRight size={15} aria-hidden="true"/></AppLink></li>)}</ul>
-        <AppLink {...shared} app={app.id} className="gary-app-visit">{copy(language, "Explore", "Khám phá")} {text(app.name, language)}<ArrowRight size={16} aria-hidden="true"/></AppLink>
+      const current = app.id === currentApp;
+      const name = appNames[app.id];
+      return <article key={app.id} className={`gary-app-card gary-app-${app.id}`} data-current={current}>
+        <div className="gary-app-card-top">
+          <span className="gary-app-mark"><GaryBrandIcon app={app.id}/></span>
+          <div className="gary-app-card-identity">
+            <span className="gary-app-sector">{text(garyAppBrands[app.id].sector, language)}</span>
+            <h3 className="gary-app-name">{name}</h3>
+            {current ? <span className="gary-app-current">{copy(language, "This site", "Trang hiện tại")}</span> : <span className="gary-app-menu-host">{app.host}</span>}
+          </div>
+        </div>
+        <p className="gary-app-headline">{text(app.headline, language)}</p>
+        <p className="gary-app-description">{text(app.description, language)}</p>
+        <ul>{app.services.map(service => <li key={service.label.en}><DirectoryLink {...shared} app={app.id} path={service.path}>{text(service.label, language)}</DirectoryLink></li>)}</ul>
+        <DirectoryLink {...shared} app={app.id} className="gary-app-visit" aria-current={current ? "true" : undefined}>
+          {copy(language, "Explore", "Khám phá")} {name}
+        </DirectoryLink>
       </article>;
     })}</div>
   </section>;
