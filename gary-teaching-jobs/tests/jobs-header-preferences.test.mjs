@@ -260,6 +260,47 @@ test('outside pointer and Tab focus dismiss without stealing focus; inside choic
     trigger.click();d.querySelector('[data-action=menu]').click();assert.equal(panel.hidden,true);assert.equal(d.querySelector('#mobile-nav').hidden,false);
   } finally {h.dom.window.close();}
 });
+test('mobile navigation keeps its menu icon mounted, destinations intact, and both calls to action full width', async () => {
+  const h=await page({records:null}),{d,w}=h;
+  try {
+    const trigger=d.querySelector('.menu-toggle'),nav=d.querySelector('#mobile-nav');
+    const menuIcon=trigger.querySelector('.jobs-menu-icon');
+    assert.deepEqual([...menuIcon.querySelectorAll('path')].map(path=>path.getAttribute('d')),[
+      'M7 5L17 5','M4 12L20 12','M7 19L17 19',
+    ]);
+    assert.equal(nav.hidden,true);
+    assert.equal(nav.hasAttribute('inert'),true);
+    trigger.click();
+    assert.equal(nav.hidden,false);
+    assert.equal(nav.inert,false);
+    assert.equal(trigger.getAttribute('aria-expanded'),'true');
+    assert.equal(trigger.querySelector('.jobs-menu-icon'),menuIcon);
+    const links=[...nav.querySelectorAll('a')];
+    assert.deepEqual(links.map(link=>link.getAttribute('href')),[
+      '#opportunities','#questions','#life','https://visa.garyhome.vn/','#contact',
+    ]);
+    assert.ok(links.every(link=>link.querySelector('svg[aria-hidden=true]')&&link.textContent.trim()));
+    assert.equal(links[3].target,'_blank');
+    const [contact,apply]=nav.querySelectorAll('.mobile-nav-wide');
+    assert.equal(contact,links[4]);
+    assert.equal(apply.dataset.action,'apply');
+    links[0].focus();
+    links[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    assert.equal(nav.hidden,true);
+    assert.equal(nav.inert,true);
+    assert.equal(d.activeElement,trigger);
+    assert.equal(trigger.querySelector('.jobs-menu-icon'),menuIcon);
+    assert.equal(trigger.getAttribute('aria-expanded'),'false');
+    const sharedApps=d.querySelector('#gary-apps-header details');
+    sharedApps.querySelector('summary').click();
+    assert.equal(sharedApps.open,true);
+    assert.ok(sharedApps.querySelector('a[href="https://garyhome.vn/"]'));
+    trigger.click();
+    apply.click();
+    assert.equal(nav.hidden,true);
+    assert.ok(d.querySelector('#detail-dialog[open] #application-form'));
+  } finally {h.dom.window.close();}
+});
 test('language changes retain open preferences, search state, theme and active focus', async () => {
   const h=await page(),{d,w}=h;
   try {

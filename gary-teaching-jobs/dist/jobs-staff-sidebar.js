@@ -87,6 +87,9 @@ export function mountJobsStaffSidebar(doc=document){
   const open=staffActive()&&Boolean(drawer?.open);
   if(trigger){
    trigger.setAttribute('aria-expanded',String(open));
+   const label=open?strings().hide:strings().show;
+   trigger.setAttribute('aria-label',label);
+   trigger.title=label;
    trigger.hidden=!staffActive()||!mobile();
   }
   layout.classList.toggle('jobs-sidebar-mobile-open',open);
@@ -153,11 +156,6 @@ export function mountJobsStaffSidebar(doc=document){
   layout.removeAttribute('data-sidebar-closing');
   layout.style.setProperty('--jobs-sidebar-width',(phone?'0px':showCollapsed?'68px':width+'px'));
   sidebar.style.setProperty('--jobs-sidebar-expanded-width',width+'px');
-
-  if(trigger){
-   trigger.setAttribute('aria-label',copy.show);
-   trigger.title=copy.show;
-  }
 
   const action=phone?copy.hide:showCollapsed?copy.expand:copy.collapse;
   toggle.setAttribute('aria-label',action);

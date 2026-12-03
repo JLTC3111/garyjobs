@@ -20,9 +20,6 @@
 <body class="jobs-portal-body">
   <a class="skip-link" href="#portal-main">Skip to content</a>
   <header class="jobs-portal-header">
-    <button id="jobs-mobile-nav-trigger" class="jobs-mobile-nav-trigger" type="button" aria-label="Open staff navigation" aria-haspopup="dialog" aria-expanded="false" aria-controls="jobs-mobile-nav" hidden>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-    </button>
     <div class="jobs-portal-branding">
       <a href="./" class="jobs-portal-brand" aria-label="Vietnam English Teaching Jobs — Home">
         <img class="jobs-logo-light" src="assets/teaching-jobs-logo-light.svg" width="772" height="394" alt="Vietnam English Teaching Jobs">
@@ -46,7 +43,12 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
             </button>
           </div>
-          <fieldset>
+          <div class="jobs-portal-preference-row" hidden>
+            <fieldset class="jobs-preferences-language">
+              <legend data-portal-language-label>Language</legend>
+            </fieldset>
+          </div>
+          <fieldset class="jobs-preferences-appearance">
             <legend data-portal-appearance-label>Appearance</legend>
             <div class="jobs-preferences-options" data-squish-key="jobs-portal-theme" data-squish-mode="theme">
               <select id="portal-appearance" aria-label="Appearance" tabindex="-1" aria-hidden="true">
@@ -80,6 +82,10 @@
       </span>
       <details id="portal-account" class="jobs-login-menu" hidden></details>
     </div>
+    <button id="jobs-mobile-nav-trigger" class="jobs-mobile-nav-trigger" type="button" aria-label="Open staff navigation" aria-haspopup="dialog" aria-expanded="false" aria-controls="jobs-mobile-nav" hidden>
+      <!-- Hugeicons Menu04Icon (MIT). See HUGEICONS-LICENSE.txt. -->
+      <svg class="jobs-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M7 5L17 5"/><path d="M4 12L20 12"/><path d="M7 19L17 19"/></svg>
+    </button>
   </header>
   <main id="portal-main" class="jobs-workspace">
     <div id="portal-status" role="status" aria-live="polite"></div>

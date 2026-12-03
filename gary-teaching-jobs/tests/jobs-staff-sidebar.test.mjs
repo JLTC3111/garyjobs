@@ -197,11 +197,13 @@ test('sidebar preferences and nested groups persist without changing editor pref
   assert.equal(h.doc.body.classList.contains('jobs-sidebar-scroll-locked'),true);
   assert.equal(sidebar.getState().overlay,true);
   assert.equal(trigger.getAttribute('aria-expanded'),'true');
+  assert.equal(trigger.getAttribute('aria-label'),'Close staff navigation');
   assert.equal(h.doc.querySelector('#workspace-nav').inert,false);
   head.click();assert.equal(drawer.open,true);
   drawer.getBoundingClientRect=()=>({left:0,right:276,top:0,bottom:600});
   drawer.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   assert.equal(drawer.open,false);assert.equal(h.doc.activeElement,trigger);
+  assert.equal(trigger.getAttribute('aria-label'),'Open staff navigation');
   assert.equal(h.doc.querySelector('#workspace-nav').inert,true);
   trigger.click();close.click();
   assert.equal(drawer.open,false);assert.equal(h.doc.activeElement,trigger);

@@ -7,6 +7,7 @@ import {bindFeedbackDom} from './helpers/feedback-dom.mjs';
 import {mountJobsAccountMenu} from '../dist/jobs-account-menu.js';
 import {mountJobsProfileAvatar} from '../dist/jobs-profile-avatar.js';
 import {mountPortalAppearance} from '../dist/jobs-portal-appearance.js';
+import {mountSquishSwitches} from '../dist/squish-switch.js';
 const settle=()=>new Promise(r=>setTimeout(r,15));
 async function portal({caps={},view='mine',canLeave=()=>true,listApplications,stats={}}={}){
  const dom=new JSDOM(await readFile(new URL('../dist/portal.html',import.meta.url),'utf8'),{url:'https://jobs.garyhome.vn/portal.html?view='+view,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
@@ -59,23 +60,58 @@ test('account links and browser history honor the CMS dirty guard',async()=>{
  }finally{h.dom.window.close();}
 });
 
-test('mobile Preferences moves the single portal switcher and uses the existing route guard',async()=>{
+test('mobile staff preferences arrange and reuse the header controls with the existing portal route guard',async()=>{
  let allow=false;
  const h=await portal({view:'cms',caps:{read:true,edit:true},canLeave:()=>allow});
- h.w.innerWidth=390;
+ h.w.innerWidth=900;
  const doc=h.w.document,switcher=doc.getElementById('portal-access'),home=switcher.parentElement;
+ h.w.Date.prototype.getHours=()=>12;
+ h.w.eval(await readFile(new URL('../dist/jobs-theme-init.js',import.meta.url),'utf8'));
  const preferences=mountPortalAppearance(doc);
+ const switches=mountSquishSwitches(doc);
  try{
   const panel=doc.getElementById('portal-preferences-panel'),trigger=doc.getElementById('portal-preferences-trigger');
+  const row=panel.querySelector('.jobs-portal-preference-row'),language=doc.getElementById('portal-language');
+  const account=doc.getElementById('portal-account'),menu=doc.getElementById('jobs-mobile-nav-trigger');
+  const logo=home.querySelector('.jobs-portal-brand');
+  const headerControls=()=>[...home.querySelectorAll('.jobs-portal-brand,#portal-account,#portal-preferences-trigger,#jobs-mobile-nav-trigger')];
+  assert.deepEqual(headerControls(),[logo,account,trigger,menu]);
+  assert.ok(account.querySelector('summary .jobs-account-avatar'));
+  assert.ok(menu.querySelector('.jobs-menu-icon'));
+  assert.equal(home.querySelector('#gary-apps-header,.gary-apps-menu'),null);
+  assert.deepEqual([...row.children].map(child=>child.firstElementChild.textContent),['Language','Portal']);
+  assert.ok(row.firstElementChild.contains(language));
+  assert.ok(row.lastElementChild.contains(switcher));
+  assert.ok(row.nextElementSibling.matches('.jobs-preferences-appearance'));
   assert.ok(panel.contains(switcher));
   assert.equal(doc.querySelectorAll('#portal-access').length,1);
   assert.equal(doc.querySelector('.jobs-portal-header > #portal-access'),null);
   trigger.click();
+  assert.equal(doc.activeElement,language);
+  h.w.innerWidth=901;h.w.dispatchEvent(new h.w.Event('resize'));
+  assert.deepEqual(headerControls(),[logo,trigger,account,menu]);
+  assert.equal(switcher.parentElement,home);
+  assert.equal(doc.activeElement,language);
+  assert.equal(panel.contains(language),false);
+  assert.equal(panel.hidden,true);
+  h.w.innerWidth=390;h.w.dispatchEvent(new h.w.Event('resize'));
+  assert.equal(doc.activeElement,trigger);
+  trigger.click();
   assert.equal(panel.hidden,false);
   assert.equal(switcher.querySelector('[aria-current=page]').dataset.access,'staff');
-  doc.getElementById('portal-language').click();await settle();
+  language.click();await settle();
+  assert.equal(doc.activeElement,language);
+  assert.equal(row.firstElementChild.firstElementChild.textContent,'Ngôn ngữ');
   assert.equal(doc.getElementById('jobs-preferences-portal-title').textContent,'Cổng thông tin');
   assert.deepEqual([...switcher.querySelectorAll('button')].map(button=>button.textContent),['Ứng viên','Nhân viên']);
+  const appearance=panel.querySelector('.jobs-preferences-appearance [role=radiogroup]');
+  assert.deepEqual([...appearance.querySelectorAll('[role=radio]')].map(option=>option.textContent),['Sáng','Tối','Tự động']);
+  appearance.focus();
+  for(const [key,mode] of [['ArrowLeft','dark'],['ArrowLeft','light'],['End','automatic']]){
+   appearance.dispatchEvent(new h.w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+   assert.equal(h.w.localStorage.getItem('gary-jobs-theme'),mode);
+   assert.equal(panel.hidden,false);
+  }
   switcher.querySelector('[data-access=candidate]').click();
   assert.equal(panel.hidden,false);
   assert.equal(switcher.querySelector('[aria-current=page]').dataset.access,'staff');
@@ -84,10 +120,11 @@ test('mobile Preferences moves the single portal switcher and uses the existing 
   assert.equal(switcher.querySelector('[aria-current=page]').dataset.access,'candidate');
   assert.equal(panel.hidden,true);
   assert.equal(doc.activeElement,trigger);
+  assert.equal(panel.contains(language),false);
   h.w.innerWidth=1024;h.w.dispatchEvent(new h.w.Event('resize'));
   assert.equal(switcher.parentElement,home);
   assert.equal(panel.querySelector('.jobs-preferences-portal').hidden,true);
- }finally{preferences.destroy();h.dom.window.close();}
+ }finally{switches.destroy();preferences.destroy();h.dom.window.close();}
 });
 
 test('application confirmation is visible while the subsequent list read is pending',async()=>{

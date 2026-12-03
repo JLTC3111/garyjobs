@@ -5,6 +5,14 @@ export function mountPortalAppearance(doc=document) {
   const trigger=doc.querySelector('[data-portal-preferences]');
   const panel=doc.querySelector('#portal-preferences-panel');
   const closeButton=doc.querySelector('[data-portal-preferences-close]');
+  const header=doc.querySelector('.jobs-portal-header');
+  const preferences=trigger?.parentElement;
+  const staffRow=panel?.querySelector('.jobs-portal-preference-row');
+  const languageField=staffRow?.querySelector('.jobs-preferences-language');
+  const languageButton=doc.getElementById('portal-language');
+  const languageHolder=languageButton?.parentElement;
+  const languageLabel=languageField?.querySelector('[data-portal-language-label]');
+  const account=doc.getElementById('portal-account');
   const portalSection=panel?.querySelector('.jobs-preferences-portal');
   const portalAccess=doc.getElementById('portal-access');
   const portalHome=portalAccess?.parentElement,portalNext=portalAccess?.nextSibling;
@@ -13,6 +21,7 @@ export function mountPortalAppearance(doc=document) {
     return {
       preferences:vi?'Tùy chọn website':'Site preferences',
       close:vi?'Đóng tùy chọn':'Close preferences',
+      language:vi?'Ngôn ngữ':'Language',
       appearance:vi?'Giao diện':'Appearance',
       portal:vi?'Cổng thông tin':'Portal',
       help:vi?'Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.':'Auto uses light from 6 AM to 6 PM local time.',
@@ -28,12 +37,15 @@ export function mountPortalAppearance(doc=document) {
     trigger.setAttribute('aria-expanded',String(open));
     if(open){
       doc.querySelectorAll('.jobs-portal-header details[open]').forEach(menu=>{menu.open=false;});
-      (panel.querySelector('[role=radiogroup], #portal-appearance')||closeButton)?.focus?.({preventScroll:true});
+      const first=header?.hasAttribute('data-mobile-staff')&&!languageButton.disabled
+        ? languageButton : panel.querySelector('[role=radiogroup]')||select;
+      first.focus({preventScroll:true});
     }else if(restore)trigger.focus({preventScroll:true});
   };
   const render=()=>{
     const t=copy();
     select.setAttribute('aria-label',t.appearance);
+    if(languageLabel)languageLabel.textContent=t.language;
     doc.querySelector('[data-portal-appearance-label]').textContent=t.appearance;
     doc.querySelector('[data-portal-appearance-help]').textContent=t.help;
     const title=doc.querySelector('#portal-preferences-title');
@@ -46,7 +58,23 @@ export function mountPortalAppearance(doc=document) {
     select.value=win.garyJobsTheme?.preference||'automatic';
   };
   const change=()=>win.setGaryJobsTheme?.(select.value);
-  const header=doc.querySelector('.jobs-portal-header');
+  // Move the same controls so the keyboard order follows the header layout.
+  function placeStaffControls(mobile){
+    if(!staffRow||header.hasAttribute('data-mobile-staff')===mobile)return;
+    const active=doc.activeElement;
+    const movedFocus=[languageHolder,portalSection,account].some(item=>item.contains(active));
+    header.toggleAttribute('data-mobile-staff',mobile);
+    staffRow.hidden=!mobile;
+    if(mobile){
+      preferences.before(account);
+      languageField.append(languageHolder);
+      staffRow.append(portalSection);
+    }else{
+      preferences.after(languageHolder,account);
+      panel.append(portalSection);
+    }
+    if(movedFocus)(!open&&panel.contains(active)?trigger:active).focus({preventScroll:true});
+  }
   function placePortal(inPreferences){
     if(!portalSection||!portalHome)return;
     const target=inPreferences?portalSection:portalHome;
@@ -57,7 +85,9 @@ export function mountPortalAppearance(doc=document) {
     if(focused)(inPreferences&&!open?trigger:focused)?.focus({preventScroll:true});
   }
   const layout=()=>{
-    placePortal(win.innerWidth<=760);
+    const mobileStaff=win.innerWidth<=900&&doc.body.dataset.jobsStaff==='true';
+    placeStaffControls(mobileStaff);
+    placePortal(mobileStaff||win.innerWidth<=760);
     const height=header?.getBoundingClientRect().height;
     if(height)doc.documentElement.style.setProperty('--jobs-portal-header-height',`${height}px`);
   };
@@ -77,6 +107,7 @@ export function mountPortalAppearance(doc=document) {
   observer.observe(doc.documentElement,{attributes:true,attributeFilter:['lang']});
   select.addEventListener('change',change);
   doc.addEventListener('gary-jobs:theme',render);
+  doc.addEventListener('jobs:staff-navigation',layout);
   doc.addEventListener('jobs:portal-access',onPortalChange);
   trigger?.addEventListener('click',onTrigger);
   closeButton?.addEventListener('click',onClose);
@@ -90,12 +121,14 @@ export function mountPortalAppearance(doc=document) {
     win.removeEventListener('resize',layout);
     select.removeEventListener('change',change);
     doc.removeEventListener('gary-jobs:theme',render);
+    doc.removeEventListener('jobs:staff-navigation',layout);
     doc.removeEventListener('jobs:portal-access',onPortalChange);
     trigger?.removeEventListener('click',onTrigger);
     closeButton?.removeEventListener('click',onClose);
     doc.removeEventListener('pointerdown',onPointer);
     doc.removeEventListener('focusin',onFocus);
     doc.removeEventListener('keydown',onKey);
+    placeStaffControls(false);
     placePortal(false);
   }};
 }

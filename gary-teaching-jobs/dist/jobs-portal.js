@@ -52,8 +52,14 @@ function renderChrome(){
  updateAccountMenu();
  const context=$('[data-portal-context]');
  if(context)context.textContent=access==='staff'?t('Staff','Nhân viên'):t('Candidate','Ứng viên');
- $('#portal-access').setAttribute('aria-label',t('Choose your portal','Chọn cổng đăng nhập'));
- $('#portal-access').innerHTML=[['candidate',t('Candidate','Ứng viên')],['staff',t('Staff','Nhân viên')]].map(([id,label])=>`<button type="button" data-action="access" data-access="${id}" ${access===id?'aria-current="page"':''}>${label}</button>`).join('');
+ const portalAccess=$('#portal-access');
+ portalAccess.setAttribute('aria-label',t('Choose your portal','Chọn cổng đăng nhập'));
+ for(const [id,label] of [['candidate',t('Candidate','Ứng viên')],['staff',t('Staff','Nhân viên')]]){
+  const button=portalAccess.querySelector(`[data-access="${id}"]`);
+  button.textContent=label;
+  if(access===id)button.setAttribute('aria-current','page');
+  else button.removeAttribute('aria-current');
+ }
  $('#portal-loading').textContent=t('Checking your session…','Đang kiểm tra phiên đăng nhập…');$('#portal-loading').hidden=!loading;
  $('#auth-panel').hidden=loading||!!user&&!recovery;$('#signed-panel').hidden=loading||!user||recovery;
  $('#account-summary').textContent=user?`${t('Signed in as','Đã đăng nhập bằng')} ${user.email||''} · ${access==='staff'?t('Staff portal','Cổng nhân viên'):t('Candidate portal','Cổng ứng viên')}`:'';

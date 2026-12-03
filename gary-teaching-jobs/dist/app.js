@@ -78,7 +78,6 @@ const icons = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
   phone: '<path d="m6 3 4 5-3 3q2 4 6 6l3-3 5 4q-1 4-5 3C8 19 5 16 3 8Q2 4 6 3Z"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   spark: '<path d="M12 2q0 10 10 10-10 0-10 10 0-10-10-10 10 0 10-10Z"/>',
   leaf: '<path d="M20 3Q1 1 4 15q5 11 15-2Q22 8 20 3ZM5 19 16 8"/>',
@@ -86,6 +85,8 @@ const icons = {
   facebook: '<path d="M14 21v-8h3l.5-4H14V7c0-1 .5-2 2-2h2V1h-3c-4 0-6 2-6 6v2H6v4h3v8"/>',
 };
 const icon = (name, extra = '') => `<svg class="icon ${extra}" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.arrow}</svg>`;
+// Hugeicons Menu04Icon (MIT). See HUGEICONS-LICENSE.txt.
+const menu04Icon = '<svg class="jobs-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M7 5L17 5"/><path d="M4 12L20 12"/><path d="M7 19L17 19"/></svg>';
 const arrow = () => icon('northeast');
 const brand = () => `<a class="brand" href="#" aria-label="Vietnam English Teaching Jobs — ${t('Home', 'Trang chủ')}"><img class="brand-logo jobs-logo-light" src="assets/teaching-jobs-logo-light.svg" alt="Vietnam English Teaching Jobs — Gary Agency" width="772" height="394"><img class="brand-logo jobs-logo-dark" src="assets/teaching-jobs-logo-dark.svg" alt="Vietnam English Teaching Jobs — Gary Agency" width="772" height="394"></a>`;
 const serviceSites = {
@@ -203,8 +204,15 @@ function renderPage() {
             </div>
             <fieldset><legend>${t('Appearance','Giao diện')}</legend><div class="jobs-preferences-options" data-squish-key="jobs-public-theme" data-squish-mode="theme">${[['light','Light','Sáng'],['dark','Dark','Tối'],['automatic','Auto','Tự động']].map(([value,en,vi])=>`<button type="button" data-action="theme" data-jobs-theme-choice="${value}" data-preference-focus="theme-${value}" aria-pressed="false">${t(en,vi)}</button>`).join('')}</div><p class="jobs-preferences-help">${t('Auto uses light from 6 AM to 6 PM local time.','Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.')}</p></fieldset>
           </div>
-        </div><a class="button button-primary button-small nav-cta" href="portal.html?access=staff&amp;view=cms">${t('Post a Job', 'Đăng tuyển')}</a><button class="icon-button button-utility menu-toggle" data-action="menu" aria-expanded="false" aria-controls="mobile-nav" aria-label="${t('Open navigation', 'Mở điều hướng')}">${icon('menu')}</button></div>
-    </div><nav id="mobile-nav" class="mobile-nav" hidden aria-label="${t('Mobile navigation', 'Điều hướng di động')}"><a href="#opportunities">${t('Find Jobs', 'Tìm việc')}</a><a href="#questions">${t('Guides', 'Cẩm nang')}</a><a href="#life">${t('Life in Vietnam', 'Sống ở Việt Nam')}</a><a href="https://visa.garyhome.vn/" target="_blank" rel="noopener noreferrer">${t('Visa Support', 'Hỗ trợ visa')}</a><a href="#contact">${t('Contact us', 'Liên hệ')}</a><button class="button" data-action="apply">${t('Let’s get started', 'Bắt đầu ngay')} ${arrow()}</button></nav></header></div>
+        </div><a class="button button-primary button-small nav-cta" href="portal.html?access=staff&amp;view=cms">${t('Post a Job', 'Đăng tuyển')}</a><button type="button" class="icon-button button-utility menu-toggle" data-action="menu" aria-expanded="false" aria-controls="mobile-nav" aria-label="${t('Open navigation', 'Mở điều hướng')}">${menu04Icon}</button></div>
+    </div><nav id="mobile-nav" class="mobile-nav" hidden inert aria-label="${t('Mobile navigation', 'Điều hướng di động')}">
+      <a href="#opportunities">${icon('briefcase')}<span>${t('Find Jobs', 'Tìm việc')}</span></a>
+      <a href="#questions">${icon('books')}<span>${t('Guides', 'Cẩm nang')}</span></a>
+      <a href="#life">${icon('pin')}<span>${t('Life in Vietnam', 'Sống ở Việt Nam')}</span></a>
+      <a href="https://visa.garyhome.vn/" target="_blank" rel="noopener noreferrer">${icon('document')}<span>${t('Visa Support', 'Hỗ trợ visa')}</span></a>
+      <a class="mobile-nav-wide" href="#contact">${icon('chat')}<span>${t('Contact us', 'Liên hệ')}</span></a>
+      <button type="button" class="button mobile-nav-wide" data-action="apply">${t('Let’s get started', 'Bắt đầu ngay')} ${arrow()}</button>
+    </nav></header></div>
     <main id="main">
       <section class="jobs-hero-shell" aria-labelledby="hero-title"><div id="jobs-hero-mosaic" aria-hidden="true"></div><div class="hero container career-hero jobs-final-hero">
         <div class="hero-copy"><p class="eyebrow">${t('VIETNAM ENGLISH TEACHING JOBS', 'VIỆC LÀM GIẢNG DẠY TIẾNG ANH TẠI VIỆT NAM')}<span aria-hidden="true"></span></p>
@@ -803,9 +811,16 @@ function openContact() {
 }
 
 function toggleMenu(force) {
-  const nav=$('#mobile-nav');if(!nav)return;
-  const open=typeof force==='boolean'?force:nav.hidden;
-  nav.hidden=!open;nav.inert=!open;$('.menu-toggle').setAttribute('aria-expanded',String(open));$('.menu-toggle').setAttribute('aria-label',open?t('Close navigation','Đóng điều hướng'):t('Open navigation','Mở điều hướng'));$('.menu-toggle').innerHTML=icon(open?'close':'menu');
+  const nav = $('#mobile-nav');
+  const trigger = $('.menu-toggle');
+  if (!nav || !trigger) return;
+  const open = force ?? nav.hidden;
+  const restoreFocus = !open && nav.contains(document.activeElement);
+  nav.hidden = !open;
+  nav.inert = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  trigger.setAttribute('aria-label', open ? t('Close navigation', 'Đóng điều hướng') : t('Open navigation', 'Mở điều hướng'));
+  if (restoreFocus) trigger.focus({preventScroll: true});
 }
 
 function closePreferences(restoreFocus=false) {
