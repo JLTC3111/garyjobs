@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import {bindFeedbackDom} from './helpers/feedback-dom.mjs';
 import { vacancyCard, vacancySlug, escapeText, safeLink } from '../dist/jobs-public-content.js';
 import * as jobsSeo from '../dist/jobs-seo.js';
 
@@ -17,7 +18,12 @@ const app = appSource.split('\n').filter(line => !line.startsWith('import ')).jo
 
 async function page({ dark = false, stored = {}, locale = 'en' } = {}) {
   const dom = new JSDOM(html, { url: 'https://jobs.garyhome.vn/', runScripts: 'outside-only', pretendToBeVisual: true });
-  const w = dom.window, media = { matches: dark, listeners: [], addEventListener(_, fn) { this.listeners.push(fn); } };
+  const w = dom.window, media = {
+    matches: dark, listeners: [],
+    addEventListener(_, fn) { this.listeners.push(fn); },
+    removeEventListener(_, fn) { this.listeners = this.listeners.filter(listener => listener !== fn); },
+  };
+  bindFeedbackDom(w);
   w.matchMedia = () => media;
   w.IntersectionObserver = class { observe() {} disconnect() {} };
   w.HTMLElement.prototype.scrollIntoView = function() {};
@@ -445,7 +451,10 @@ test('recruitment journey has four ordered accessible stages and retains all thr
   const section=h.d.querySelector('#why-gary'),journey=section.querySelector('ol.recruitment-journey');
   assert.ok(journey.getAttribute('aria-label'));assert.equal(journey.querySelectorAll(':scope > li').length,4);
   assert.deepEqual([...journey.querySelectorAll('h3')].map(node=>node.textContent),['Connect','Get Guidance','Find Your Fit','Move Forward']);
-  assert.equal(journey.querySelectorAll('.journey-connector[aria-hidden="true"]').length,3);
+  const markers=[...journey.querySelectorAll('li > .journey-marker[aria-hidden="true"]')];
+  assert.deepEqual(markers.map(marker=>marker.querySelector('.journey-index').textContent),['01','02','03','04']);
+  assert.ok(markers.every(marker=>marker.querySelectorAll('svg').length===1));
+  assert.equal(journey.querySelectorAll('svg').length,4,'Each stage has one icon and uses CSS for connectors');
   assert.equal(journey.querySelectorAll('button,a,input').length,0,'Informational stages do not pretend to be controls');
   assert.equal(section.querySelector('img'),null);assert.equal(section.querySelector('.photo-footnote'),null);
   assert.deepEqual([...section.querySelectorAll('.benefit-row h3')].map(node=>node.textContent),['Your next role, without the fees','A local team who gets it','More places. More possibilities.']);
@@ -477,14 +486,14 @@ test('recruitment text contrast and stacked layout survive desktop/mobile and li
    for(const width of [360,390,720,1000,1440]){
     const paint=cascade(h.d,width),grid=h.d.querySelector('.why-grid');
     assert.equal(paint.value(grid,'grid-template-columns'),width<=720?'1fr':'1fr 1fr');
-    for(const selector of ['.why-copy h2','.why-copy h2 em','.why-copy>.eyebrow','.why-copy>.body-copy','.benefit-row h3','.benefit-row p','.benefit-icon','.journey-index','.journey-card h3','.journey-card p','.journey-symbol','.journey-connector']){
+    for(const selector of ['.why-copy h2','.why-copy h2 em','.why-copy>.eyebrow','.why-copy>.body-copy','.benefit-row h3','.benefit-row p','.benefit-icon','.journey-index','.journey-card h3','.journey-card p','.journey-marker']){
      for(const node of h.d.querySelectorAll(selector)){
       const ink=rgba(paint.value(node,'color'));
       for(const surface of backgrounds(node,paint))assert.ok(contrast(ink,surface)>=4.5,`${dark?'dark':'light'} ${width} ${selector}: ${contrast(ink,surface).toFixed(2)}`);
      }
     }
     for(const card of h.d.querySelectorAll('.journey-card')){
-     assert.equal(paint.value(card,'min-width'),'0');assert.equal(paint.value(card,'display'),'flex');
+     assert.equal(paint.value(card,'min-width'),'0');assert.equal(card.querySelectorAll(':scope > h3, :scope > p').length,2);
     }
    }
   }finally{h.dom.window.close();}

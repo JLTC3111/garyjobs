@@ -369,15 +369,11 @@ html[data-jobs-theme=dark] .jobs-public .brand-logo.jobs-logo-dark { display:blo
 
 /* Recruitment and footer controls use the resolved Jobs palette. */
 html {
-  --journey-frame:radial-gradient(ellipse at 100% 10%,#e9e7f466,transparent 65%),#f1f4f8;
   --journey-line:var(--jobs-line);--journey-icon-bg:var(--jobs-portal-selected);--journey-detail:var(--jobs-portal-accent);
-  --journey-frame-shadow:0 20px 55px #23334b08;--journey-card-shadow:0 6px 18px #23334b06;
   --jobs-footer-social-ink:#465777;--jobs-footer-social-line:#7587a5;
 }
 html[data-jobs-theme=dark] {
-  --journey-frame:radial-gradient(ellipse at 100% 10%,#7763a026,transparent 70%),var(--jobs-soft);
   --journey-line:var(--jobs-portal-line);
-  --journey-frame-shadow:var(--jobs-popover-shadow);--journey-card-shadow:0 6px 18px #00000026;
   --jobs-footer-social-ink:#e9e5fc;--jobs-footer-social-line:#7c8aa8;
 }
 .jobs-public .why-copy h2,.jobs-public .benefit-row h3{color:var(--jobs-ink)}
