@@ -15,8 +15,8 @@ export function mountPortalAppearance(doc=document) {
       close:vi?'Đóng tùy chọn':'Close preferences',
       appearance:vi?'Giao diện':'Appearance',
       portal:vi?'Cổng thông tin':'Portal',
-      help:vi?'Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.':'Automatic uses light from 6 AM to 6 PM local time.',
-      labels:vi?['Sáng','Tối','Tự động']:['Light','Dark','Automatic'],
+      help:vi?'Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.':'Auto uses light from 6 AM to 6 PM local time.',
+      labels:vi?['Sáng','Tối','Tự động']:['Light','Dark','Auto'],
     };
   };
   let open=false;

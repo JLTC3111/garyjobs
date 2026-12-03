@@ -82,7 +82,7 @@ test('portal semantic pairs and actual public vacancy metadata meet AA contrast 
  }
  assert.match(cmsCss,/\.cms-dialog\{background:var\(--cms-surface\)/);assert.match(cmsCss,/\.cms-badge-published\{background:var\(--cms-success-bg\);color:var\(--cms-success\)/);
 });
-test('portal appearance Squish Switch keeps Light, Dark and Automatic with the existing preference', async () => {
+test('portal appearance Squish Switch keeps Light, Dark and Auto with the existing preference', async () => {
   const dom=new JSDOM(html,{url:'https://jobs.garyhome.vn/portal.html?access=candidate',runScripts:'outside-only'});
   const h={w:dom.window,d:dom.window.document},a=appearance(h,{stored:'system'});
   const switches=mountSquishSwitches(h.d);
@@ -92,7 +92,7 @@ test('portal appearance Squish Switch keeps Light, Dark and Automatic with the e
     assert.equal(select.hidden,true);
     assert.equal(theme.dataset.choice,'automatic');
     assert.equal(theme.dataset.resolved,'dark');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently dark');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Auto, currently dark');
     theme.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(select.value,'dark');
     assert.equal(h.w.garyJobsTheme.preference,'dark');
@@ -104,7 +104,7 @@ test('portal appearance Squish Switch keeps Light, Dark and Automatic with the e
     a.wake(12);
     assert.equal(h.d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.resolved,'light');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently light');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Auto, currently light');
     h.d.documentElement.lang='vi';
     await new Promise(resolve=>h.w.queueMicrotask(resolve));
     assert.equal(theme.querySelector('[role=radio][aria-checked=true]').textContent,'Tự động');

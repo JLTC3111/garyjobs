@@ -387,7 +387,7 @@ test('service card layout reaches three, two and one columns and respects reduce
   } finally { h.dom.window.close(); }
 });
 
-test('floating contact keeps its real contact dialog and does not claim unknown agent availability', async () => {
+test('floating contact has a mobile circle, a desktop pill and the same contact options in both languages', async () => {
   for (const locale of ['en', 'vi']) {
     const h = await page({ locale, stored: { 'gary-jobs-theme': 'dark' } });
     try {
@@ -398,28 +398,26 @@ test('floating contact keeps its real contact dialog and does not claim unknown 
       const minHeight = parseFloat(paint.value(button, 'min-height'));
       assert.ok(minHeight >= 44);
       assert.equal(paint.value(button, 'position'), 'fixed');
-      assert.equal(paint.value(button, 'border-radius'), '50%', 'retain the existing 47px mobile launcher');
-      assert.equal(paint.value(button, 'width'), '47px');
-      assert.equal(paint.value(button, 'height'), '47px');
-      assert.equal(paint.value(button, 'right'), '16px');
-      assert.equal(paint.value(button, 'bottom'), '16px');
+      assert.equal(paint.value(button, 'border-radius'), '50%');
+      assert.equal(paint.value(button, 'width'), '48px');
+      assert.equal(paint.value(button, 'height'), '48px');
+      assert.match(paint.value(button, 'right'), /env\(safe-area-inset-right/);
+      assert.match(paint.value(button, 'bottom'), /env\(safe-area-inset-bottom/);
       const desktop = cascade(h.d,1440);
-      assert.equal(desktop.value(button,'border-radius'),'30px');
-      assert.equal(desktop.value(button,'right'),'25px');
-      assert.equal(desktop.value(button,'bottom'),'24px');
+      assert.equal(desktop.value(button,'border-radius'),'999px');
+      assert.equal(paint.value(button.querySelector('span'),'visibility'),'hidden');
+      assert.notEqual(desktop.value(button.querySelector('span'),'visibility'),'hidden');
+      assert.equal(button.getAttribute('aria-haspopup'),'dialog');
+      assert.equal(button.textContent,locale==='en'?'Let’s talk':'Trò chuyện');
       assert.ok(contrast(rgba(paint.value(button, 'border-color')), backgrounds(button, paint)[0]) >= 3);
       assert.doesNotMatch(button.textContent + button.getAttribute('aria-label'), /online|trực tuyến/i);
-      const indicator = button.querySelector('i');
-      if (indicator) {
-        assert.notEqual(paint.value(indicator, 'background'), '#c1d8a1', 'an unconditional green dot cannot imply live availability');
-        assert.equal(indicator.getAttribute('aria-hidden'), 'true');
-        assert.equal(indicator.dataset.availability,'unknown');
-      }
+      assert.equal(button.querySelector('[data-availability], i'),null);
       button.focus(); assert.equal(h.d.activeElement, button); button.click();
       assert.equal(h.d.querySelector('#detail-dialog').open, true);
       assert.match(h.d.querySelector('#dialog-title').textContent, locale === 'en' ? /hello/ : /chào/);
       assert.ok(h.d.querySelector('.contact-options a[href="tel:+84356175046"]'));
       assert.ok(h.d.querySelector('.contact-options a[href="https://zalo.me/84356175046"]'));
+      assert.ok(h.d.querySelector('.contact-options button[data-action="contact-email"]'));
     } finally { h.dom.window.close(); }
   }
 });

@@ -173,7 +173,7 @@ html[data-jobs-theme-preference="automatic"] [data-squish-mode="theme"] > .squis
   place-items: center;
   overflow: visible;
   font-family: inherit;
-  font-size: 13px;
+  font-size: clamp(.75rem, 5cqi, .8125rem);
   font-weight: 650;
   line-height: 1.25;
 }

@@ -247,7 +247,7 @@ function themePresentation(doc) {
   const vi = root.lang === 'vi';
   const words = vi
     ? {light: 'Sáng', dark: 'Tối', automatic: 'Tự động', name: 'Giao diện', now: 'đang'}
-    : {light: 'Light', dark: 'Dark', automatic: 'Automatic', name: 'Appearance', now: 'currently'};
+    : {light: 'Light', dark: 'Dark', automatic: 'Auto', name: 'Appearance', now: 'currently'};
   const mark = vi ? {light: 'S', dark: 'T', automatic: 'A'} : {light: 'L', dark: 'D', automatic: 'A'};
   const selected = words[preference];
   const active = String(words[resolved] || resolved).toLocaleLowerCase(vi ? 'vi' : 'en');

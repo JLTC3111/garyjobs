@@ -66,7 +66,7 @@ html[data-jobs-theme=dark] .jobs-portal-brand .jobs-logo-dark{display:block}
 .jobs-portal-preferences{position:relative}
 .jobs-portal-preferences .jobs-preferences-trigger,
 .jobs-portal-preferences .jobs-preferences-close{
-  display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;
+  display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;
   border:1px solid transparent;border-radius:50%;background:transparent;color:var(--jobs-portal-ink);cursor:pointer;
 }
 .jobs-portal-preferences .jobs-preferences-trigger:hover,
@@ -75,14 +75,14 @@ html[data-jobs-theme=dark] .jobs-portal-brand .jobs-logo-dark{display:block}
 }
 .jobs-portal-preferences .jobs-preferences-panel{
   position:absolute;right:0;top:calc(100% + 10px);z-index:40;width:min(320px,calc(100vw - 24px));
-  max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px 18px 18px;
+  max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;container:jobs-preferences / inline-size;padding:clamp(.75rem,3vw,1.125rem);
   border:1px solid var(--jobs-portal-line);border-radius:12px;background:var(--jobs-portal-surface);
   color:var(--jobs-portal-ink);box-shadow:var(--jobs-overlay-shadow);text-align:left;
 }
 .jobs-portal-preferences .jobs-preferences-panel[hidden]{display:none}
 .jobs-portal-preferences .jobs-preferences-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
-.jobs-portal-preferences .jobs-preferences-heading h2{margin:0;font:600 1rem/1.4 system-ui,sans-serif;letter-spacing:-.01em}
-.jobs-portal-preferences .jobs-preferences-close{width:34px;height:34px;min-height:34px;color:var(--jobs-portal-muted)}
+.jobs-portal-preferences .jobs-preferences-heading h2{margin:0;font:600 clamp(.9375rem,5.5cqi,1rem)/1.4 system-ui,sans-serif;letter-spacing:-.01em}
+.jobs-portal-preferences .jobs-preferences-close{flex:none;color:var(--jobs-portal-muted)}
 .jobs-portal-preferences .jobs-preferences-close:hover{background:var(--jobs-portal-raised);color:var(--jobs-portal-ink)}
 .jobs-portal-preferences fieldset{min-width:0;margin:0;padding:12px 0 0;border:0}
 .jobs-portal-preferences legend{float:left;width:100%;margin:0 0 10px;padding:0;font-size:.8125rem;font-weight:600;color:var(--jobs-portal-ink)}

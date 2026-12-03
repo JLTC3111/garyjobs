@@ -54,7 +54,7 @@ test('Language and Holographic Background share one row and keep their state acr
     assert.equal(button.parentElement.dataset.squishKey,'jobs-public-language');
     assert.equal(holographic,d.querySelector(holoSwitch));
     assert.equal(row.querySelector('[role=radiogroup]'),null);
-    assert.equal(row.nextElementSibling.querySelector('[role=radiogroup]').getAttribute('aria-label'),'Appearance, Automatic, currently light');
+    assert.equal(row.nextElementSibling.querySelector('[role=radiogroup]').getAttribute('aria-label'),'Appearance, Auto, currently light');
     assert.equal(d.activeElement,button);
     assert.equal(holographic.getAttribute('aria-label'),'Iridescent Background');
     holographic.click();
@@ -312,9 +312,9 @@ test('theme Squish Switch offers three choices and migrates the legacy setting b
     assert.equal(theme.dataset.choice,'automatic');
     assert.equal(w.localStorage.getItem('gary-jobs-theme'),'automatic');
     assert.equal(theme.dataset.resolved,'dark');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently dark');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Auto, currently dark');
     assert.equal(Number(theme.style.getPropertyValue('--ss-position')),1);
-    assert.deepEqual([...theme.querySelectorAll('[role=radio]')].map(node=>node.textContent),['Light','Dark','Automatic']);
+    assert.deepEqual([...theme.querySelectorAll('[role=radio]')].map(node=>node.textContent),['Light','Dark','Auto']);
     theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(w.localStorage.getItem('gary-jobs-theme'),'dark');
     assert.equal(theme.dataset.choice,'dark');
@@ -327,7 +327,7 @@ test('theme Squish Switch offers three choices and migrates the legacy setting b
     assert.equal(w.garyJobsTheme.preference,'automatic');
     assert.equal(d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.resolved,'light');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently light');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Auto, currently light');
     d.documentElement.lang='vi';
     d.dispatchEvent(new w.CustomEvent('jobs:public-render'));
     assert.equal(theme.getAttribute('aria-label'),'Giao diện, Tự động, đang sáng');
