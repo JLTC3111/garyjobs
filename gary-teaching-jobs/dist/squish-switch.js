@@ -1,12 +1,12 @@
 // Adapted from the React Bits Squish Switch. See licenses/react-bits-LICENSE.md.
 // Theme uses the same spring, velocity squish, hover scale, press and release.
 const mounted = new WeakMap();
-const THEME_VALUES = ['light', 'dark', 'system'];
+const THEME_VALUES = ['light', 'dark', 'system', 'automatic'];
 let choiceSequence = 0;
 
 function makeSwitch(doc, change, button, options = {}) {
   const choice = options.choice === true;
-  const count = choice ? 3 : 2;
+  const count = choice ? THEME_VALUES.length : 2;
   const win = doc.defaultView;
   if (!button) button = doc.createElement(choice ? 'div' : 'button');
   if (choice) {
@@ -14,14 +14,14 @@ function makeSwitch(doc, change, button, options = {}) {
     button.setAttribute('role', 'radiogroup');
     button.setAttribute('aria-orientation', 'horizontal');
     button.tabIndex = 0;
-    button.style.setProperty('--ss-stops', '3');
+    button.style.setProperty('--ss-stops', String(count));
     if (!button.dataset.squishId) button.dataset.squishId = `squish-theme-${++choiceSequence}`;
   } else {
     button.type = 'button';
     button.className = 'squish-switch';
     button.setAttribute('role', 'switch');
   }
-  if (!button.querySelector('.squish-switch__track')) {
+  if (button.querySelectorAll('.squish-switch__options span').length !== count) {
     const marks = Array.from({length: count}, () => '<span></span>').join('');
     const hidden = choice ? '' : ' aria-hidden="true"';
     button.innerHTML = `<span class="squish-switch__track"${hidden}><span class="squish-switch__options">${marks}</span><span class="squish-switch__thumb" aria-hidden="true"><span></span></span></span>${choice ? '<span class="squish-switch__status" aria-live="polite"></span>' : ''}`;
@@ -243,15 +243,15 @@ function themePresentation(doc) {
   const win = doc.defaultView;
   const preference = THEME_VALUES.includes(win.garyVisaPreferences?.theme) ? win.garyVisaPreferences.theme
     : THEME_VALUES.includes(win.garyJobsTheme?.preference) ? win.garyJobsTheme.preference : 'system';
-  const resolved = root.dataset.visaTheme || root.dataset.jobsTheme || (preference === 'system' ? 'light' : preference);
+  const resolved = root.dataset.visaTheme || root.dataset.jobsTheme || (preference === 'dark' ? 'dark' : 'light');
   const vi = root.lang === 'vi';
   const words = vi
-    ? {light: 'Sáng', dark: 'Tối', system: 'Hệ thống', name: 'Giao diện', now: 'đang'}
-    : {light: 'Light', dark: 'Dark', system: 'System', name: 'Appearance', now: 'currently'};
-  const mark = vi ? {light: 'S', dark: 'T', system: 'H'} : {light: 'L', dark: 'D', system: 'S'};
+    ? {light: 'Sáng', dark: 'Tối', system: 'Hệ thống', automatic: 'Tự động', name: 'Giao diện', now: 'đang'}
+    : {light: 'Light', dark: 'Dark', system: 'System', automatic: 'Automatic', name: 'Appearance', now: 'currently'};
+  const mark = vi ? {light: 'S', dark: 'T', system: 'H', automatic: 'A'} : {light: 'L', dark: 'D', system: 'S', automatic: 'A'};
   const selected = words[preference];
   const active = String(words[resolved] || resolved).toLocaleLowerCase(vi ? 'vi' : 'en');
-  const label = preference === 'system' ? `${words.name}, ${selected}, ${words.now} ${active}` : `${words.name}, ${selected}`;
+  const label = (preference === 'system' || preference === 'automatic') ? `${words.name}, ${selected}, ${words.now} ${active}` : `${words.name}, ${selected}`;
   return {
     index: THEME_VALUES.indexOf(preference),
     value: preference,

@@ -15,8 +15,8 @@ export function mountPortalAppearance(doc=document) {
       close:vi?'Đóng tùy chọn':'Close preferences',
       appearance:vi?'Giao diện':'Appearance',
       portal:vi?'Cổng thông tin':'Portal',
-      help:vi?'Hệ thống theo cài đặt thiết bị của bạn.':'System follows your device settings.',
-      labels:vi?['Sáng','Tối','Hệ thống']:['Light','Dark','System'],
+      help:vi?'Hệ thống theo cài đặt thiết bị. Tự động theo giờ địa phương.':'System follows your device. Automatic follows local time.',
+      labels:vi?['Sáng','Tối','Hệ thống','Tự động']:['Light','Dark','System','Automatic'],
     };
   };
   let open=false;

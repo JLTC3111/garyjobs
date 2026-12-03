@@ -304,7 +304,7 @@ test('the preselected theme exposes the correct transparent logo variant immedia
     } finally {h.dom.window.close();}
   }
 });
-test('theme Squish Switch keeps Light, Dark and System across persistence and system changes', async () => {
+test('theme Squish Switch keeps all four choices across persistence, device and local time changes', async () => {
   const h=await page({squish:true,dark:true}),{d,w}=h;
   try {
     const theme=d.querySelector('#jobs-preferences-panel [role=radiogroup]');
@@ -312,7 +312,7 @@ test('theme Squish Switch keeps Light, Dark and System across persistence and sy
     assert.equal(theme.dataset.choice,'system');
     assert.equal(theme.dataset.resolved,'dark');
     assert.equal(theme.getAttribute('aria-label'),'Appearance, System, currently dark');
-    assert.equal(theme.style.getPropertyValue('--ss-position'),'1');
+    assert.equal(Number(theme.style.getPropertyValue('--ss-position')),2/3);
     assert.equal(d.querySelector('[data-jobs-theme-choice=system]').hidden,true);
     theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(w.localStorage.getItem('gary-jobs-theme'),'dark');
@@ -335,5 +335,14 @@ test('theme Squish Switch keeps Light, Dark and System across persistence and sy
     h.query.matches=true;h.query.listeners.forEach(fn=>fn());
     assert.equal(d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.choice,'light');
+    w.Date.prototype.getHours=()=>12;
+    theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
+    assert.deepEqual([w.garyJobsTheme.preference,w.garyJobsTheme.resolved],['automatic','light']);
+    assert.equal(theme.dataset.choice,'automatic');
+    assert.equal(d.getElementById(theme.getAttribute('aria-activedescendant')).textContent,'Tự động');
+    assert.equal(w.localStorage.getItem('gary-jobs-theme'),'automatic');
+    w.Date.prototype.getHours=()=>18;
+    w.dispatchEvent(new w.Event('pageshow'));
+    assert.equal(w.garyJobsTheme.resolved,'dark');
   } finally {h.switches.destroy();h.dom.window.close();}
 });

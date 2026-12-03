@@ -141,6 +141,12 @@ export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto, l
 
 if (typeof document !== 'undefined') {
   const {db, capabilities} = await import('./jobs-backend.js');
-  mountJobsPublicAccount(document, db.auth, capabilities,
-    path => downloadJobsAvatar(db, path), userId => readJobsAvatar(db, userId));
+  const mount = () => {
+    if (!document.getElementById('public-account')) return;
+    document.removeEventListener('jobs:public-render', mount);
+    mountJobsPublicAccount(document, db.auth, capabilities,
+      path => downloadJobsAvatar(db, path), userId => readJobsAvatar(db, userId));
+  };
+  document.addEventListener('jobs:public-render', mount);
+  mount();
 }

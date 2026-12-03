@@ -415,7 +415,7 @@ html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-v
   #vacancy-public-header { --vacancy-header-height: 60px; }
   #vacancy-public-header .nav-wrap { gap: 8px; }
   #vacancy-public-header .brand-logo { width: 106px; max-height: 48px; }
-  #vacancy-public-header :is(.jobs-preferences-panel, .gary-apps-menu-panel) {
+  #vacancy-public-header .gary-apps-menu-panel {
     top: var(--vacancy-header-height);
     max-height: calc(100dvh - var(--vacancy-header-height) - 12px);
   }

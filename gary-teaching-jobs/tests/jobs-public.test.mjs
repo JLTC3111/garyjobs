@@ -42,6 +42,21 @@ w.IntersectionObserver=class{observe(){}disconnect(){}};w.HTMLElement.prototype.
 test('published vacancies and managed categories/locations survive filter changes',async()=>{
  const dom=await publicPage(records);try{const d=dom.window.document;assert.match(d.querySelector('#job-grid').textContent,/New teacher vacancy/);assert.doesNotMatch(d.querySelector('#job-grid').textContent,/Bắc Giang/);assert.match(d.querySelector('#location').textContent,/Hanoi/);d.querySelector('[data-action="filter"][data-id="public"]').click();assert.match(d.querySelector('#job-grid').textContent,/New teacher vacancy/);assert.equal(d.querySelectorAll('[data-action="filter"][data-id="public"]').length,1);assert.equal(d.querySelectorAll('.jobs-live-note').length,0);}finally{dom.window.close();}
 });
+test('the vacancy count only appears after the catalogue has loaded', async () => {
+ let finish;
+ const catalogue = new Promise(resolve => { finish = resolve; });
+ const dom = await publicPage(null, {loadCatalogue: () => catalogue});
+ try {
+  const count = () => dom.window.document.querySelector('#job-count');
+  assert.equal(count().hidden, true);
+  assert.equal(count().textContent.trim(), '');
+  finish(records);
+  await settle();
+  assert.equal(count().hidden, false);
+  assert.equal(count().querySelector('.rb-counter__sr').textContent, '1');
+  assert.equal(count().querySelector('#job-count-label').textContent.trim(), 'opportunity to explore');
+ } finally { dom.window.close(); }
+});
 test('signed-in visitors see the vacancies guidance above the card grid with natural copy',async()=>{
  const dom=await publicPage(records,{auth:signedInAuth()});
  try{

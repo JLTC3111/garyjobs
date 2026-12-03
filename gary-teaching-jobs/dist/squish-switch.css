@@ -133,9 +133,9 @@
   --ss-width: 248px;
   --ss-height: 38px;
   --ss-inset: 4px;
-  --ss-position: 1;
+  --ss-position: .666667;
   --ss-squish: 1;
-  --ss-stops: 3;
+  --ss-stops: 4;
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -163,13 +163,15 @@
 html[data-visa-theme-preference="light"] [data-squish-mode="theme"] > .squish-choice,
 html[data-jobs-theme-preference="light"] [data-squish-mode="theme"] > .squish-choice { --ss-position: 0; }
 html[data-visa-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice,
-html[data-jobs-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .5; }
+html[data-jobs-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .333333; }
 html[data-visa-theme-preference="system"] [data-squish-mode="theme"] > .squish-choice,
-html[data-jobs-theme-preference="system"] [data-squish-mode="theme"] > .squish-choice { --ss-position: 1; }
+html[data-jobs-theme-preference="system"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .666667; }
+html[data-visa-theme-preference="automatic"] [data-squish-mode="theme"] > .squish-choice,
+html[data-jobs-theme-preference="automatic"] [data-squish-mode="theme"] > .squish-choice { --ss-position: 1; }
 .squish-choice .squish-switch__options {
   inset: var(--ss-inset);
   z-index: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--ss-stops), minmax(0, 1fr));
   place-items: center;
   overflow: visible;
   font-family: inherit;
@@ -202,12 +204,12 @@ html[lang="vi"] .squish-choice .squish-switch__options { font-size: 12px; }
 .squish-choice .squish-switch__options span[aria-checked="true"] { color: var(--ss-accent); font-weight: 700; }
 .squish-choice .squish-switch__thumb {
   z-index: 0;
-  width: calc((100% - var(--ss-inset) * 2) / 3);
+  width: calc((100% - var(--ss-inset) * 2) / var(--ss-stops));
   height: calc(100% - var(--ss-inset) * 2);
   border-radius: 999px;
   background-color: var(--ss-indicator, #fff);
   box-shadow: 0 2px 4px #00000024, inset 0 0 0 1.5px var(--ss-accent);
-  transform: translateX(calc(var(--ss-position) * 200%)) scale(var(--ss-squish), calc(1 / var(--ss-squish)));
+  transform: translateX(calc(var(--ss-position) * (var(--ss-stops) - 1) * 100%)) scale(var(--ss-squish), calc(1 / var(--ss-squish)));
   transform-origin: center;
 }
 .squish-choice .squish-switch__thumb > span {
