@@ -164,6 +164,7 @@ html[data-jobs-theme="dark"] .jobs-login-menu { --account-danger: #EC8686; }
 
 .jobs-login-menu .jobs-account-avatar,[data-avatar-current]{position:relative;overflow:hidden}
 .jobs-login-menu .jobs-account-avatar img,[data-avatar-current] img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.jobs-account-avatar img + .jobs-account-avatar-fallback { visibility: hidden; }
 .jobs-photo-dialog{box-sizing:border-box;width:min(28rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;padding:1.25rem;border:1px solid var(--jobs-portal-line);border-radius:1rem;background:var(--jobs-portal-surface);color:var(--jobs-portal-ink)}
 .jobs-photo-dialog::backdrop{background:rgb(0 0 0 / 45%)}
 .jobs-photo-dialog header{display:flex;gap:.8rem;align-items:center}

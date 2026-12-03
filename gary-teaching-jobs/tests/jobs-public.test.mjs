@@ -23,7 +23,7 @@ function signedInAuth(user=signedInUser){
   signOut:async()=>({error:null}),
  };
 }
-async function publicPage(result,{url='https://jobs.garyhome.vn/',auth={onAuthStateChange:callback=>callback('INITIAL_SESSION',null)},loadCapabilities=async()=>({}),loadPhoto,reducedMotion=false,storedStyle,loadCatalogue,fetchVacancy,shell}={}){
+async function publicPage(result,{url='https://jobs.garyhome.vn/',auth={onAuthStateChange:callback=>callback('INITIAL_SESSION',null)},loadCapabilities=async()=>({}),loadPhoto,loadAvatarReference,avatarChannel,reducedMotion=false,storedStyle,loadCatalogue,fetchVacancy,shell}={}){
  const dom=new JSDOM(shell??await readFile(new URL('../dist/index.html',import.meta.url),'utf8'),{url,runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;
  w.fetch=fetchVacancy??(async()=>new Response(null,{status:result instanceof Error?503:404}));
@@ -35,7 +35,8 @@ w.IntersectionObserver=class{observe(){}disconnect(){}};w.HTMLElement.prototype.
  const source=(await readFile(new URL('../dist/app.js',import.meta.url),'utf8')).split('\n').filter(l=>!l.startsWith('import ')).join('\n');
  vm.runInContext(source,dom.getInternalVMContext());
  if(loadPhoto){w.URL.createObjectURL=()=> 'blob:jobs-avatar-fixture';w.URL.revokeObjectURL=()=>{};}
- mountJobsPublicAccount(w.document,auth,loadCapabilities,loadPhoto);
+ if(avatarChannel)w.BroadcastChannel=avatarChannel;
+ mountJobsPublicAccount(w.document,auth,loadCapabilities,loadPhoto,loadAvatarReference);
  await settle();return dom;
 }
 test('published vacancies and managed categories/locations survive filter changes',async()=>{
@@ -989,7 +990,9 @@ test('the Account uses an uploaded photo, saved name, then the generic user icon
   const avatar=()=>d.querySelector('#public-account summary .jobs-account-avatar');
   // The photo promise can resolve before publicPage returns.
   await settle();
-  assert.equal(avatar().querySelector('img')?.getAttribute('src'),'blob:jobs-avatar-fixture');
+  d.querySelector('#public-account').open=true;
+  const photos=()=>Array.from(d.querySelectorAll('#public-account .jobs-account-avatar img'),img=>img.getAttribute('src'));
+  assert.deepEqual(photos(),['blob:jobs-avatar-fixture','blob:jobs-avatar-fixture']);
   w.dispatchEvent(new w.Event('focus'));await settle();assert.equal(photoReads,1);
   account={full_name:'Saved Name',avatar_path:null};
   w.dispatchEvent(new w.Event('focus'));await settle();assert.equal(avatar().textContent,'SN');
@@ -999,6 +1002,42 @@ test('the Account uses an uploaded photo, saved name, then the generic user icon
   assert.ok(avatar().querySelector('svg[aria-hidden=true]'));
   assert.equal(d.querySelector('#public-account .jobs-account-trigger-label').textContent,'Account');
   assert.ok(d.querySelector('#jobs-preferences-trigger svg'));
+ } finally {dom.window.close();}
+});
+
+test('the public Account reads the saved avatar with older capabilities and ignores a late download after switching users',async()=>{
+ const user={id:'90000000-0000-4000-8000-000000000001',email:'first@example.test'};
+ const other={id:'90000000-0000-4000-8000-000000000002',email:'other@example.test'};
+ const file='90000000-0000-4000-8000-000000000003.webp';
+ const path=user.id+'/'+file;
+ let active=user, reference={path}, notify, change, finishPhoto, requested=0;
+ const late = new Promise(resolve=>{finishPhoto=resolve;});
+ const blob=new Blob(['fixture'],{type:'image/webp'});
+ const dom=await publicPage(records,{
+  auth:{onAuthStateChange(cb){notify=cb;cb('INITIAL_SESSION',{user});},getUser:async()=>({data:{user:active}})},
+  loadCapabilities:async()=>({role:'editor',read:true}),
+  loadAvatarReference:async()=>reference,
+  loadPhoto(key){assert.equal(key,path);return ++requested===1?late:Promise.resolve(blob);},
+  avatarChannel:class {addEventListener(_type,listener){change=listener;}},
+ });
+ try {
+  const d=dom.window.document, menu=d.querySelector('#public-account');
+  const photos=()=>menu.querySelectorAll('.jobs-account-avatar img');
+  assert.equal(requested,1);
+  active=other;
+  notify('SIGNED_IN',{user:other});
+  finishPhoto(blob);
+  await settle();
+  assert.equal(requested,1,'the other user’s menu does not download a previous user’s path');
+  assert.equal(photos().length,0);
+  active=user;
+  notify('SIGNED_IN',{user});
+  await settle();
+  assert.equal(photos().length,2);
+  reference={path:null};
+  change();
+  await settle();
+  assert.equal(photos().length,0);
  } finally {dom.window.close();}
 });
 

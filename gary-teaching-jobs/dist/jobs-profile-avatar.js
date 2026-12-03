@@ -1,5 +1,6 @@
-import {managedAvatarBucket, mountProfilePhoto, readAvatarReferences, renderAvatar, saveProfilePhoto} from './profile-photo-editor.js';
+import {mountProfilePhoto, renderAvatar, saveProfilePhoto} from './profile-photo-editor.js';
 import {savedJobsAccountName} from './jobs-account-menu.js';
+import {downloadJobsAvatar, jobsAvatarChannel, readJobsAvatar} from './jobs-avatar.js';
 
 const copy = {
   avatarTitle: ['Profile photo', 'Ảnh hồ sơ'],
@@ -31,20 +32,31 @@ export function mountJobsProfileAvatar(dialog, {db, language, notify, onPhotoCha
   const close = dialog.querySelector('[data-avatar-close]');
   const preview = dialog.querySelector('[data-avatar-current]');
   const t = key => copy[key]?.[language() === 'vi' ? 1 : 0];
-  let user, savedProfile, picture = '', trigger;
+  let user, savedProfile, picture = '', trigger, reference, refreshRevision = 0;
   const photo = mountProfilePhoto({
     root: dialog.querySelector('#profile-avatar-controls'), t,
     async read(id) {
-      const reference = (await readAvatarReferences(db, 'jobs', [id])).get(id) || {version: null, path: null};
-      if (!reference.path) return reference;
-      const {data} = await db.storage.from(managedAvatarBucket('jobs')).download(reference.path);
-      return {...reference, blob: data};
+      const current = await readJobsAvatar(db, id);
+      return current.path ? {...current, blob: await downloadJobsAvatar(db, current.path)} : current;
     },
     savePhoto: (owner, version, body) => saveProfilePhoto(db, 'jobs', owner, version, body),
     notify: key => notify(t(key)),
-    onPhotoChange(url) { picture = url; render(); onPhotoChange(url); },
+    onPhotoChange(url, current) { picture = url; reference = current; render(); onPhotoChange(url); },
+    onCommit() { channel?.postMessage(null); },
     onBusy: pending => { close.disabled = pending; },
   });
+  const channel = jobsAvatarChannel(dialog.ownerDocument.defaultView, refresh);
+
+  function refresh() {
+    if (!user || dialog.open) return;
+    const id = user.id, attempt = ++refreshRevision;
+    void readJobsAvatar(db, id).then(current => {
+      if (attempt !== refreshRevision || user?.id !== id || dialog.open) return;
+      if (current.version !== reference?.version || current.path !== reference?.path || (current.path && !picture)) {
+        return photo.load(id);
+      }
+    }).catch(() => {});
+  }
 
   function render() {
     renderAvatar(preview, savedJobsAccountName(user, savedProfile), picture);
@@ -59,6 +71,7 @@ export function mountJobsProfileAvatar(dialog, {db, language, notify, onPhotoCha
   dialog.addEventListener('close', () => {
     if (trigger?.isConnected) trigger.focus({preventScroll: true});
     trigger = null;
+    refresh();
   });
   return {
     account(next, profile) {
@@ -66,6 +79,7 @@ export function mountJobsProfileAvatar(dialog, {db, language, notify, onPhotoCha
       user = next;
       savedProfile = profile;
       if (changed) {
+        refreshRevision++;
         if (dialog.open) dialog.close();
         void photo.load(user?.id);
       }
@@ -73,8 +87,10 @@ export function mountJobsProfileAvatar(dialog, {db, language, notify, onPhotoCha
     },
     open(from) {
       if (!user || dialog.open) return;
+      refreshRevision++;
       trigger = from;
       dialog.showModal();
     },
+    refresh,
   };
 }

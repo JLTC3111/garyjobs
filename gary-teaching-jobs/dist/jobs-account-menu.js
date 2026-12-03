@@ -36,7 +36,7 @@ export function mountJobsAccountMenu(root, {signOut, retry, editPhoto, canNaviga
     const savedName = savedJobsAccountName(user, caps?.account);
     const name = savedName || email;
     const initials = savedName.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0] || '').join('').toUpperCase();
-    const avatar = `<span class="jobs-account-avatar" aria-hidden="true">${initials ? escapeText(initials) : icon('user')}${photo ? `<img src="${escapeText(photo)}" alt="" decoding="async">` : ''}</span>`;
+    const avatar = `<span class="jobs-account-avatar" aria-hidden="true">${user && !loading && photo ? `<img src="${escapeText(photo)}" alt="" decoding="async">` : ''}<span class="jobs-account-avatar-fallback">${initials ? escapeText(initials) : icon('user')}</span></span>`;
     const staff = caps?.read === true || caps?.recruit === true;
     const role = staff && Object.hasOwn(roles, caps.role) ? t(...roles[caps.role]) : '';
     const destination = (access, label) => `<a href="portal.html?access=${access}">${icon(access)}<span class="jobs-account-item-label">${label}</span></a>`;

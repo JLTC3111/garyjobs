@@ -1,11 +1,12 @@
 import {mountJobsAccountMenu} from './jobs-account-menu.js';
+import {downloadJobsAvatar, jobsAvatarChannel, readJobsAvatar} from './jobs-avatar.js';
 
-export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto) {
+export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto, loadAvatarReference) {
   const root = doc.getElementById('public-account');
   if (!root) return;
   const win = doc.defaultView;
-  let snapshot = {loading: true}, revision = 0, checking = -1, observedUserId = null, queued;
-  let photoKey = '', photoUrl = '';
+  let snapshot = {loading: true}, revision = 0, checking = -1, observedUserId = null, queued, recheck = false;
+  let photoKey = '', photoUrl = '', photoRequest;
   const menu = mountJobsAccountMenu(root, {
     publicHeader: true,
     async signOut() {
@@ -26,7 +27,7 @@ export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto) {
   function show(next) { snapshot = next; paint(); announce(); }
   function releasePhoto() {
     if (photoUrl) win.URL.revokeObjectURL(photoUrl);
-    photoKey = ''; photoUrl = '';
+    photoKey = ''; photoUrl = ''; photoRequest = null;
   }
   function withinDeadline(promise) {
     let timer;
@@ -38,6 +39,7 @@ export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto) {
   function signedOut() {
     revision++;
     observedUserId = null;
+    recheck = false;
     win.clearTimeout(queued);
     releasePhoto();
     show({});
@@ -59,38 +61,60 @@ export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto) {
       if (error) throw error;
       user = result.data?.user;
       if (!user) { signedOut(); return; }
-      observedUserId = user.id;
-      const caps = await withinDeadline(loadCapabilities());
+      if (observedUserId !== user.id) {
+        observedUserId = user.id;
+        releasePhoto();
+        show({loading: true});
+      }
+      let caps, failed = false;
+      try { caps = await withinDeadline(loadCapabilities()); }
+      catch { failed = true; }
       if (attempt !== revision) return;
-      const path=caps?.account?.avatar_path;
-      const key=typeof path==='string'&&path.startsWith(user.id+'/')&&/^[a-f0-9-]{36}\.webp$/i.test(path.split('/')[1]||'')
-        &&path.split('/').length===2 ? path : '';
-      if (key!==photoKey) releasePhoto();
-      show({user,caps,photo:photoUrl});
-      if (key&&key!==photoKey&&loadPhoto&&typeof win.URL.createObjectURL==='function') {
-        photoKey=key;
-        void withinDeadline(loadPhoto(key)).then(blob=>{
-          if (observedUserId!==user.id||photoKey!==key||snapshot.user?.id!==user.id||!blob)return;
-          photoUrl=win.URL.createObjectURL(blob);
-          snapshot={...snapshot,photo:photoUrl}; paint();
-        }).catch(()=>{
-          if (observedUserId===user.id&&photoKey===key) releasePhoto();
+      // Older capabilities responses omit the pointer. Read the same self-owned
+      // row used by the profile editor in that case.
+      let path = caps?.account?.avatar_path;
+      if (!Object.hasOwn(caps?.account ?? {}, 'avatar_path') && loadAvatarReference) {
+        try { path = (await withinDeadline(loadAvatarReference(user.id)))?.path; }
+        catch { /* Profile photo storage can be unavailable independently. */ }
+      }
+      if (attempt !== revision) return;
+      const [owner, filename, extra] = typeof path === 'string' ? path.split('/') : [];
+      const key = owner === user.id && extra === undefined && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.webp$/i.test(filename) ? path : '';
+      if (key !== photoKey) releasePhoto();
+      show({user, caps, failed, photo: photoUrl});
+      if (key && !photoUrl && !photoRequest && loadPhoto && typeof win.URL.createObjectURL === 'function') {
+        photoKey = key;
+        const request = photoRequest = withinDeadline(Promise.resolve().then(() => loadPhoto(key)));
+        void request.then(blob => {
+          if (photoRequest !== request || snapshot.user?.id !== user.id || !blob?.size) return;
+          photoUrl = win.URL.createObjectURL(blob);
+          snapshot = {...snapshot, photo: photoUrl};
+          paint();
+        }).catch(() => {}).finally(() => {
+          if (photoRequest === request) photoRequest = null;
         });
       }
     } catch {
       if (attempt === revision) show({user, failed: true});
     } finally {
-      if (checking === attempt) checking = -1;
+      if (checking === attempt) {
+        checking = -1;
+        if (recheck) { recheck = false; scheduleCheck(); }
+      }
     }
   }
   function scheduleCheck() {
     win.clearTimeout(queued);
     // Run after Supabase releases its auth callback lock.
-    queued = win.setTimeout(() => void verify(), 0);
+    queued = win.setTimeout(() => {
+      if (checking === revision) recheck = true;
+      else { recheck = false; void verify(); }
+    }, 0);
   }
   paint();
   announce();
   doc.addEventListener('jobs:public-render', paint);
+  jobsAvatarChannel(win, () => { if (observedUserId) scheduleCheck(); });
   auth.onAuthStateChange((event, session) => {
     const next = session?.user?.id || null;
     if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION' && !next) { signedOut(); return; }
@@ -116,7 +140,7 @@ export function mountJobsPublicAccount(doc, auth, loadCapabilities, loadPhoto) {
 }
 
 if (typeof document !== 'undefined') {
-  const {db, capabilities, unwrap} = await import('./jobs-backend.js');
+  const {db, capabilities} = await import('./jobs-backend.js');
   mountJobsPublicAccount(document, db.auth, capabilities,
-    async path => unwrap(await db.storage.from('gary-jobs-profile-photos').download(path)));
+    path => downloadJobsAvatar(db, path), userId => readJobsAvatar(db, userId));
 }

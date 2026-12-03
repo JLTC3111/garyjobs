@@ -356,7 +356,7 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
 });
 let accountPhoto='';
 function updateAccountMenu(){
- accountMenu.update({language,user:recovery?null:user,caps,loading,photo:accountPhoto});
+ accountMenu.update({language,user:loading||recovery?null:user,caps,loading,photo:accountPhoto});
 }
 const accountMenu=mountJobsAccountMenu($('#portal-account'),{
  showGuest:false,
@@ -455,6 +455,7 @@ async function refreshPermissions(denied=false){
   const next=await deadline(capabilities());if(g!==generation)return;
   const keys=['role','read','edit','publish','media','recruit','view_staff','manage_staff','manage_admins'];
   if(denied||permissionDenied||keys.some(key=>(next?.[key]??null)!==(caps?.[key]??null)))await authenticate();
+  else profilePhoto.refresh();
  }catch(e){if(g===generation&&(denied||permissionDenied||e?.code==='42501'||[401,403].includes(e?.status))){generation++;clearWorkspace();caps={};roster=[];capabilityError=true;loading=false;renderChrome();await renderView();}}
  finally{permissionRefreshing=false;permissionDenied=false;}
 }
@@ -470,6 +471,7 @@ db.auth.onAuthStateChange((event,session)=>{
  if(!['SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event)||recovery)return;
  // Supabase may emit SIGNED_IN again on tab focus. Keep an active editor intact.
  if(session?.user?.id===user?.id&&!loading){schedulePermissionRefresh();return;}
+ if(user&&session?.user?.id!==user.id){generation++;loading=true;renderChrome();}
  clearTimeout(authSyncTimer);authSyncTimer=setTimeout(()=>void authenticate(),0);
 });
 renderChrome();void authenticate();
