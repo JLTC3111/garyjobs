@@ -52,21 +52,21 @@
               <select id="portal-appearance" aria-label="Appearance" tabindex="-1" aria-hidden="true">
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
-                <option value="system">System</option><option value="automatic">Automatic</option>
+                <option value="automatic" selected>Automatic</option>
               </select>
-              <div class="squish-switch squish-choice" role="radiogroup" tabindex="0" aria-orientation="horizontal" aria-label="Appearance, System" data-choice="system">
+              <div class="squish-switch squish-choice" role="radiogroup" tabindex="0" aria-orientation="horizontal" aria-label="Appearance, Automatic" data-choice="automatic">
                 <span class="squish-switch__track">
                   <span class="squish-switch__options">
                     <span role="radio" aria-checked="false">Light</span>
                     <span role="radio" aria-checked="false">Dark</span>
-                    <span role="radio" aria-checked="true">System</span>
+                    <span role="radio" aria-checked="true">Automatic</span>
                   </span>
-                  <span class="squish-switch__thumb" aria-hidden="true"><span>S</span></span>
+                  <span class="squish-switch__thumb" aria-hidden="true"><span>A</span></span>
                 </span>
                 <span class="squish-switch__status" aria-live="polite"></span>
               </div>
             </div>
-            <p class="jobs-preferences-help" data-portal-appearance-help>System follows your device. Automatic follows local time.</p>
+            <p class="jobs-preferences-help" data-portal-appearance-help>Automatic uses light from 6 AM to 6 PM local time.</p>
           </fieldset>
           <section class="jobs-preferences-portal" aria-labelledby="jobs-preferences-portal-title" hidden>
             <h3 id="jobs-preferences-portal-title">Portal</h3>

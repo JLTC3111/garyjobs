@@ -7,22 +7,21 @@ import {mountSquishSwitches} from '../dist/squish-switch.js';
 import {staffPortal,settle} from './helpers/jobs-staff-portal.mjs';
 const root=new URL('../dist/',import.meta.url);
 const [html,init,publicCss,portalCss,componentCss,cmsCss,sidebarCss]=await Promise.all(['portal.html','jobs-theme-init.js','jobs-public-theme.css','jobs-portal-theme.css','jobs-portal.css','cms-foundation/styles.css','jobs-staff-sidebar.css'].map(name=>readFile(new URL(name,root),'utf8')));
-function appearance(h,{stored='system',dark=true}={}){
- const query={matches:dark,listeners:[],addEventListener(_,fn){this.listeners.push(fn);}};
- h.w.matchMedia=()=>query;h.w.localStorage.setItem('gary-jobs-theme',stored);h.w.eval(init);
- return{query,controller:mountPortalAppearance(h.doc||h.d),change(value){const select=(h.doc||h.d).querySelector('#portal-appearance');select.value=value;select.dispatchEvent(new h.w.Event('change',{bubbles:true}));}};
+function appearance(h,{stored='automatic',hour=22}={}){
+ h.w.Date.prototype.getHours=()=>hour;h.w.localStorage.setItem('gary-jobs-theme',stored);h.w.eval(init);
+ return{wake(next){hour=next;h.w.dispatchEvent(new h.w.Event('pageshow'));},controller:mountPortalAppearance(h.doc||h.d),change(value){const select=(h.doc||h.d).querySelector('#portal-appearance');select.value=value;select.dispatchEvent(new h.w.Event('change',{bubbles:true}));}};
 }
-test('staff and candidate use one persisted Light/Dark/System preference, live system/storage updates, and EN/VI controls',async()=>{
+test('staff and candidate use one persisted Light/Dark/Automatic preference, live clock and storage updates, and EN/VI controls',async()=>{
  for(const access of ['staff','candidate'])for(const language of ['en','vi']){
   const h=await staffPortal({access,view:access==='staff'?'cms':'mine'}),a=appearance(h);
   try{
    if(language==='vi'){await h.click('#portal-language');await settle();}
    assert.equal(h.doc.querySelector('#portal-appearance').getAttribute('aria-label'),language==='vi'?'Giao diện':'Appearance');
-   for(const preference of ['light','dark','system']){
+   for(const preference of ['light','dark','automatic']){
     a.change(preference);assert.equal(h.w.garyJobsTheme.preference,preference);assert.equal(h.doc.documentElement.dataset.jobsTheme,preference==='light'?'light':'dark');assert.equal(h.w.localStorage.getItem('gary-jobs-theme'),preference);
    }
-   a.query.matches=false;a.query.listeners.forEach(fn=>fn());assert.equal(h.doc.documentElement.dataset.jobsTheme,'light');
-   a.change('dark');a.query.listeners.forEach(fn=>fn());assert.equal(h.doc.documentElement.dataset.jobsTheme,'dark','explicit preference ignores system changes');
+   a.wake(12);assert.equal(h.doc.documentElement.dataset.jobsTheme,'light');
+   a.change('dark');a.wake(22);assert.equal(h.doc.documentElement.dataset.jobsTheme,'dark','explicit preference ignores clock changes');
    h.w.localStorage.setItem('gary-jobs-theme','light');h.w.dispatchEvent(new h.w.StorageEvent('storage',{key:'gary-jobs-theme'}));assert.equal(h.doc.documentElement.dataset.jobsTheme,'light');assert.equal(h.doc.querySelector('#portal-appearance').value,'light');
    assert.equal(h.w.localStorage.getItem('gary-home-theme'),null);assert.equal(h.w.localStorage.getItem('gary-visa-theme'),null);
   }finally{a.controller.destroy();await h.close();}
@@ -37,7 +36,7 @@ test('theme switches preserve open editor, errors, maximized state, candidate ap
    field.value='Unsaved bilingual draft';field.dispatchEvent(new h.w.Event('input',{bubbles:true}));
    const upload=form.querySelector('input[type=file]'),file=new h.w.File(['CV'],'teacher.pdf',{type:'application/pdf'});if(upload)Object.defineProperty(upload,'files',{value:[file]});
    const error=h.doc.querySelector('[data-error-for=body_en]');
-   for(const mode of ['light','dark','system'])a.change(mode);
+   for(const mode of ['light','dark','automatic'])a.change(mode);
    assert.equal(h.doc.querySelector(access==='staff'?'[data-cms-editor]':'#persistent-application'),form);assert.equal(field.value,'Unsaved bilingual draft');
    if(upload)assert.equal(upload.files[0],file);
    if(access==='staff'){assert.ok(h.doc.querySelector('dialog.gw-maximized'));assert.ok(error.textContent);assert.equal(h.cms.isDirty(),true);}
@@ -46,7 +45,7 @@ test('theme switches preserve open editor, errors, maximized state, candidate ap
 });
 test('reload resolves appearance before styles and portal headers reuse original transparent theme logo assets',async()=>{
  assert.ok(html.indexOf('jobs-theme-init.js')<html.indexOf('href="styles.css"'));
- for(const preference of ['light','dark','system']){
+ for(const preference of ['light','dark','automatic']){
   const dom=new JSDOM(html,{url:'https://jobs.garyhome.vn/portal.html?access=candidate',runScripts:'outside-only'}),h={w:dom.window,d:dom.window.document},a=appearance(h,{stored:preference});
   try{
    assert.equal(h.d.querySelector('#portal-appearance').value,preference);assert.equal(h.d.documentElement.style.colorScheme,preference==='light'?'light':'dark');
@@ -54,7 +53,7 @@ test('reload resolves appearance before styles and portal headers reuse original
    assert.equal(images[0].getAttribute('width'),'772');assert.equal(images[0].getAttribute('height'),'394');
   }finally{a.controller.destroy();dom.window.close();}
  }
- const dom=new JSDOM(html,{runScripts:'outside-only',url:'https://jobs.garyhome.vn/portal.html'});try{dom.window.matchMedia=()=>({matches:true,addEventListener(){}});Object.defineProperty(dom.window,'localStorage',{get(){throw Error('blocked');}});assert.doesNotThrow(()=>dom.window.eval(init));assert.equal(dom.window.document.documentElement.dataset.jobsTheme,'dark');}finally{dom.window.close();}
+ const dom=new JSDOM(html,{runScripts:'outside-only',url:'https://jobs.garyhome.vn/portal.html'});try{dom.window.Date.prototype.getHours=()=>22;Object.defineProperty(dom.window,'localStorage',{get(){throw Error('blocked');}});assert.doesNotThrow(()=>dom.window.eval(init));assert.equal(dom.window.document.documentElement.dataset.jobsTheme,'dark');}finally{dom.window.close();}
 });
 const parse=css=>{const dom=new JSDOM(`<style>${css}</style>`,{url:'https://jobs.garyhome.vn/portal.html'});const rules=[...dom.window.document.styleSheets[0].cssRules];dom.window.close();return rules;};
 const rules=[...parse(publicCss),...parse(portalCss)];
@@ -83,32 +82,32 @@ test('portal semantic pairs and actual public vacancy metadata meet AA contrast 
  }
  assert.match(cmsCss,/\.cms-dialog\{background:var\(--cms-surface\)/);assert.match(cmsCss,/\.cms-badge-published\{background:var\(--cms-success-bg\);color:var\(--cms-success\)/);
 });
-test('portal appearance Squish Switch keeps Light, Dark and System with the existing preference', async () => {
+test('portal appearance Squish Switch keeps Light, Dark and Automatic with the existing preference', async () => {
   const dom=new JSDOM(html,{url:'https://jobs.garyhome.vn/portal.html?access=candidate',runScripts:'outside-only'});
-  const h={w:dom.window,d:dom.window.document},a=appearance(h,{stored:'system',dark:true});
+  const h={w:dom.window,d:dom.window.document},a=appearance(h,{stored:'system'});
   const switches=mountSquishSwitches(h.d);
   try {
     const theme=h.d.querySelector('[data-squish-key="jobs-portal-theme"] [role=radiogroup]');
     const select=h.d.querySelector('#portal-appearance');
     assert.equal(select.hidden,true);
-    assert.equal(theme.dataset.choice,'system');
+    assert.equal(theme.dataset.choice,'automatic');
     assert.equal(theme.dataset.resolved,'dark');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, System, currently dark');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently dark');
     theme.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(select.value,'dark');
     assert.equal(h.w.garyJobsTheme.preference,'dark');
     assert.equal(h.w.localStorage.getItem('gary-jobs-theme'),'dark');
-    a.query.matches=false;a.query.listeners.forEach(fn=>fn());
+    a.wake(12);
     assert.equal(h.d.documentElement.dataset.jobsTheme,'dark');
-    a.change('system');
-    assert.equal(theme.dataset.choice,'system');
-    a.query.listeners.forEach(fn=>fn());
+    a.change('automatic');
+    assert.equal(theme.dataset.choice,'automatic');
+    a.wake(12);
     assert.equal(h.d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.resolved,'light');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, System, currently light');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently light');
     h.d.documentElement.lang='vi';
     await new Promise(resolve=>h.w.queueMicrotask(resolve));
-    assert.equal(theme.querySelector('[role=radio][aria-checked=true]').textContent,'Hệ thống');
+    assert.equal(theme.querySelector('[role=radio][aria-checked=true]').textContent,'Tự động');
   } finally {switches.destroy();a.controller.destroy();dom.window.close();}
 });
 const successCss=await readFile(new URL('cms-foundation/success-notification.css',root),'utf8');

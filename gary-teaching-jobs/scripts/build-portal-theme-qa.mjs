@@ -24,7 +24,7 @@ const applicationList=async()=>({records:fixtureApplications,total:fixtureApplic
 const portal=(await readFile(new URL('../dist/jobs-portal.js',import.meta.url),'utf8')).split('\n').filter(line=>!line.startsWith('import ')).join('\n');
 const validator=backend.match(/^function validateCv[^\n]+/m)?.[0];
 await build({stdin:{contents:`import {mountCms} from './cms-foundation/index.js';import './jobs-staff-sidebar.js';import './jobs-portal-appearance.js';${mock}\n${portal}`,resolveDir:dist,sourcefile:'portal-theme-fixture.js'},bundle:true,format:'iife',target:'es2022',outfile:resolve(out,'portal.js'),plugins:[{name:'fixture-cv-validation',setup(bundler){bundler.onResolve({filter:/^\.\/jobs-backend\.js$/},()=>({path:'cv-validation',namespace:'fixture'}));bundler.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`const jobsConfig={maxCvBytes:10485760};export ${validator}`,loader:'js'}));}}]});
-const seed=`(()=>{const params=new URL(location.href).searchParams;try{localStorage.setItem('gary-jobs-theme',params.get('theme')||'system');localStorage.setItem('gary-language',JSON.stringify(params.get('lang')==='vi'?'vi':'en'));}catch{}})();`;
+const seed=`(()=>{const params=new URL(location.href).searchParams;try{localStorage.setItem('gary-jobs-theme',params.get('theme')||'automatic');localStorage.setItem('gary-language',JSON.stringify(params.get('lang')==='vi'?'vi':'en'));}catch{}})();`;
 const init=await readFile(new URL('../dist/jobs-theme-init.js',import.meta.url),'utf8');
 let html=await readFile(new URL('../dist/portal.html',import.meta.url),'utf8');
 html=html.replace(/<script[^>]*>[\s\S]*?<\/script>/g,'').replace(/(?:href|src)="(?!https?:|#|\/)([^"]+)"/g,(match,path)=>match.replace(path,pathToFileURL(resolve(dist,path)).href));

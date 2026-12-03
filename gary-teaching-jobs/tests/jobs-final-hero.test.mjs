@@ -20,7 +20,7 @@ async function moduleFor(entry, globals = {}) {
   vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require: createRequire(import.meta.url), process, console, ...globals });
   return module.exports;
 }
-function preferences({ dark = false, stored } = {}) {
+function preferences({ dark = false, hour = 12, stored } = {}) {
   const dom = new JSDOM(html, { url: 'https://jobs.garyhome.vn/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   bindFeedbackDom(dom.window);
@@ -32,6 +32,7 @@ function preferences({ dark = false, stored } = {}) {
  };
   w.matchMedia = () => query;
   if (stored) w.localStorage.setItem('gary-jobs-theme', stored);
+  w.Date.prototype.getHours = () => hour;
   w.eval(init); return { dom, w, d: w.document, query };
 }
 async function page(options) {
@@ -82,11 +83,12 @@ test('all six icon destinations are existing meaningful sections or the real Vis
   h.dom.window.close();
 });
 
-test('theme initializes before CSS, follows System, and persists explicit choices independently', () => {
+test('theme initializes before CSS, follows local time, and persists explicit choices independently', () => {
   assert.ok(html.indexOf('jobs-theme-init.js') < html.indexOf('href="styles.css"'));
-  const h = preferences({ dark:true });
+  const h = preferences({ hour:22 });
   assert.equal(h.d.documentElement.dataset.jobsTheme, 'dark');
-  h.query.matches = false; h.query.listeners.forEach(listener => listener());
+  h.w.Date.prototype.getHours = () => 6;
+  h.w.dispatchEvent(new h.w.Event('pageshow'));
   assert.equal(h.d.documentElement.dataset.jobsTheme, 'light');
   h.w.setGaryJobsTheme('dark'); assert.equal(h.w.localStorage.getItem('gary-jobs-theme'), 'dark');
   assert.equal(h.w.localStorage.getItem('gary-visa-theme'), null);

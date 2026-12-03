@@ -33,6 +33,7 @@ async function page({ dark = false, stored = {}, locale = 'en' } = {}) {
   for (const [key, value] of Object.entries({ 'gary-language': JSON.stringify(locale), ...stored })) w.localStorage.setItem(key, value);
   Object.assign(w,jobsSeo);
  Object.assign(w, { mountGaryApps: () => ({ unmount() {} }), mountPhotoGallery: () => ({ unmount() {} }), mountGlassHero: () => ({ unmount() {}, update() {} }), vacancyCard, vacancySlug, escapeText, safeLink, publicContent: async () => [] });
+  w.Date.prototype.getHours = () => dark ? 22 : 12;
   w.eval(init); vm.runInContext(app, dom.getInternalVMContext());
   await new Promise(resolve => setTimeout(resolve, 10));
   return { dom, w, d: w.document, media };
@@ -324,13 +325,13 @@ test('real section descendants resolve readable dark foreground/background pairs
   }
 });
 
-test('Light → Dark → System and fresh-page reload keep paired section roles and translated controls synchronized', async () => {
+test('Light → Dark → Automatic and fresh-page reload keep paired section roles and translated controls synchronized', async () => {
   for (const locale of ['en', 'vi']) {
     const h = await page({ locale, dark: true });
     try {
-      for (const mode of ['light', 'dark', 'system']) {
+      for (const mode of ['light', 'dark', 'automatic']) {
         h.d.querySelector(`[data-jobs-theme-choice=${mode}]`).click();
-        const expected = mode === 'system' ? 'dark' : mode;
+        const expected = mode === 'automatic' ? 'dark' : mode;
         assert.equal(h.d.documentElement.dataset.jobsTheme, expected);
         assert.equal(h.w.localStorage.getItem('gary-jobs-theme'), mode);
         const values = palette(h.d, 390);
@@ -470,7 +471,7 @@ test('theme switches preserve exact headlines and eyebrows in both languages wit
   for(const locale of ['en','vi']){
    h.d.querySelector(`[data-language="${locale}"]`).click();
    const title=h.d.querySelector('#hero-title'),section=h.d.querySelector('#why-gary h2'),eyebrow=h.d.querySelector('.hero-copy>.eyebrow'),sectionEyebrow=h.d.querySelector('.why-copy>.eyebrow');
-   for(const mode of ['light','dark','system','dark','light']){
+   for(const mode of ['light','dark','automatic','dark','light']){
     h.w.setGaryJobsTheme(mode);
     assert.equal(h.d.querySelector('#hero-title'),title);assert.equal(h.d.querySelector('#why-gary h2'),section);
     assert.equal(title.textContent,expected[locale].hero);assert.equal(eyebrow.textContent,expected[locale].eyebrow);

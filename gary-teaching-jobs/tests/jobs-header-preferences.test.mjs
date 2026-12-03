@@ -14,7 +14,7 @@ const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf
 const init = await readFile(new URL('../dist/jobs-theme-init.js', import.meta.url), 'utf8');
 const app = (await readFile(new URL('../dist/app.js', import.meta.url), 'utf8')).split('\n').filter(line => !line.startsWith('import ')).join('\n');
 const holoSwitch = '[data-squish-key="jobs-public-holographic"] > .squish-switch';
-async function page({ stored = {}, dark = false, squish = false, path = '/', loadMosaic, records = [{kind:'location',slug:'hanoi',title_en:'Hanoi',title_vi:'Hà Nội'}] } = {}) {
+async function page({ stored = {}, dark = false, hour = 12, squish = false, path = '/', loadMosaic, records = [{kind:'location',slug:'hanoi',title_en:'Hanoi',title_vi:'Hà Nội'}] } = {}) {
   const dom = new JSDOM(html, { url: `https://jobs.garyhome.vn${path}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window, query = {
     matches: dark,
@@ -35,6 +35,7 @@ async function page({ stored = {}, dark = false, squish = false, path = '/', loa
   w.HTMLDialogElement.prototype.close = function() { this.open = false; };
   Object.assign(w,jobsSeo);
  Object.assign(w, { mountGaryApps: element => { element.innerHTML='<details class="gary-apps-menu"><summary>Shared platforms</summary><a href="https://garyhome.vn/">Gary Home</a></details>';return { unmount() {} }; }, mountPhotoGallery: () => ({ unmount() {} }), mountGlassHero: () => ({ unmount() {}, update() {} }), vacancyCard, vacancySlug, escapeText, safeLink, publicContent: async () => records });
+  w.Date.prototype.getHours = () => hour;
   w.eval(init);
   const switches=squish?mountSquishSwitches(w.document):null;
   vm.runInContext(app,dom.getInternalVMContext());
@@ -53,7 +54,7 @@ test('Language and Holographic Background share one row and keep their state acr
     assert.equal(button.parentElement.dataset.squishKey,'jobs-public-language');
     assert.equal(holographic,d.querySelector(holoSwitch));
     assert.equal(row.querySelector('[role=radiogroup]'),null);
-    assert.equal(row.nextElementSibling.querySelector('[role=radiogroup]').getAttribute('aria-label'),'Appearance, System, currently light');
+    assert.equal(row.nextElementSibling.querySelector('[role=radiogroup]').getAttribute('aria-label'),'Appearance, Automatic, currently light');
     assert.equal(d.activeElement,button);
     assert.equal(holographic.getAttribute('aria-label'),'Iridescent Background');
     holographic.click();
@@ -104,7 +105,7 @@ test('the compact vacancy header shares Site Preferences, focus, and a separate 
     assert.equal(d.activeElement,button);
     assert.equal(button.getAttribute('aria-checked'),'true');
     const appearance=d.querySelector('#detail-dialog[open] [role=radiogroup]');
-    assert.equal(appearance.getAttribute('aria-label'),'Giao diện, Hệ thống, đang sáng');
+    assert.equal(appearance.getAttribute('aria-label'),'Giao diện, Tự động, đang sáng');
     appearance.focus();
     appearance.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(w.location.pathname,path);
@@ -155,7 +156,7 @@ test('homepage Holo selects the two presets, persists Off, and yields to reduced
     assert.deepEqual(changes.at(-1),['destroy']);
     const count=changes.length;
     h.query.matches=false;
-    w.setGaryJobsTheme('system');
+    w.setGaryJobsTheme('automatic');
     assert.equal(changes.length,count);
     toggle.click();
     await Promise.resolve();
@@ -276,17 +277,16 @@ test('language changes retain open preferences, search state, theme and active f
   } finally {h.dom.window.close();}
 });
 test('all language and appearance combinations persist independently across a fresh page', async () => {
-  for (const language of ['en','vi']) for (const theme of ['light','dark','system']) {
+  for (const language of ['en','vi']) for (const theme of ['light','dark','automatic']) {
     const h=await page({dark:true}),{d,w}=h;
     d.querySelector('#jobs-preferences-trigger').click();d.querySelector(`[data-language=${language}]`).click();d.querySelector(`[data-jobs-theme-choice=${theme}]`).click();
     const stored={'gary-language':w.localStorage.getItem('gary-language'),'gary-jobs-theme':w.localStorage.getItem('gary-jobs-theme')};
     const reloaded=await page({stored,dark:true});
     assert.equal(reloaded.d.documentElement.lang,language);
     assert.equal(reloaded.w.garyJobsTheme.preference,theme);
-    assert.equal(reloaded.d.documentElement.dataset.jobsTheme,theme==='system'?'dark':theme);
+    assert.equal(reloaded.d.documentElement.dataset.jobsTheme,theme==='automatic'?'light':theme);
     assert.equal(reloaded.d.querySelector(`[data-jobs-theme-choice=${theme}]`).getAttribute('aria-pressed'),'true');
     assert.equal(reloaded.d.querySelector('#jobs-preferences-panel').hidden,true);
-    if(theme==='system'){reloaded.query.matches=false;reloaded.query.listeners.forEach(fn=>fn());assert.equal(reloaded.d.documentElement.dataset.jobsTheme,'light');}
     h.dom.window.close();reloaded.dom.window.close();
   }
 });
@@ -304,35 +304,37 @@ test('the preselected theme exposes the correct transparent logo variant immedia
     } finally {h.dom.window.close();}
   }
 });
-test('theme Squish Switch keeps all four choices across persistence, device and local time changes', async () => {
-  const h=await page({squish:true,dark:true}),{d,w}=h;
+test('theme Squish Switch offers three choices and migrates the legacy setting before rendering', async () => {
+  const h=await page({squish:true,hour:22,stored:{'gary-jobs-theme':'system'}}),{d,w}=h;
   try {
     const theme=d.querySelector('#jobs-preferences-panel [role=radiogroup]');
     assert.equal(d.querySelectorAll('#jobs-preferences-panel [role=radiogroup]').length,1);
-    assert.equal(theme.dataset.choice,'system');
+    assert.equal(theme.dataset.choice,'automatic');
+    assert.equal(w.localStorage.getItem('gary-jobs-theme'),'automatic');
     assert.equal(theme.dataset.resolved,'dark');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, System, currently dark');
-    assert.equal(Number(theme.style.getPropertyValue('--ss-position')),2/3);
-    assert.equal(d.querySelector('[data-jobs-theme-choice=system]').hidden,true);
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently dark');
+    assert.equal(Number(theme.style.getPropertyValue('--ss-position')),1);
+    assert.deepEqual([...theme.querySelectorAll('[role=radio]')].map(node=>node.textContent),['Light','Dark','Automatic']);
     theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
     assert.equal(w.localStorage.getItem('gary-jobs-theme'),'dark');
     assert.equal(theme.dataset.choice,'dark');
     assert.equal(d.querySelector('[data-jobs-theme-choice=dark]').getAttribute('aria-pressed'),'true');
-    h.query.matches=false;h.query.listeners.forEach(fn=>fn());
+    w.Date.prototype.getHours=()=>12;
+    w.dispatchEvent(new w.Event('pageshow'));
     assert.equal(d.documentElement.dataset.jobsTheme,'dark');
     assert.equal(theme.dataset.choice,'dark');
     theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
-    assert.equal(w.garyJobsTheme.preference,'system');
-    h.query.listeners.forEach(fn=>fn());
+    assert.equal(w.garyJobsTheme.preference,'automatic');
     assert.equal(d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.resolved,'light');
-    assert.equal(theme.getAttribute('aria-label'),'Appearance, System, currently light');
+    assert.equal(theme.getAttribute('aria-label'),'Appearance, Automatic, currently light');
     d.documentElement.lang='vi';
     d.dispatchEvent(new w.CustomEvent('jobs:public-render'));
-    assert.equal(theme.getAttribute('aria-label'),'Giao diện, Hệ thống, đang sáng');
+    assert.equal(theme.getAttribute('aria-label'),'Giao diện, Tự động, đang sáng');
     theme.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
     assert.equal(w.garyJobsTheme.preference,'light');
-    h.query.matches=true;h.query.listeners.forEach(fn=>fn());
+    w.Date.prototype.getHours=()=>22;
+    w.dispatchEvent(new w.Event('pageshow'));
     assert.equal(d.documentElement.dataset.jobsTheme,'light');
     assert.equal(theme.dataset.choice,'light');
     w.Date.prototype.getHours=()=>12;

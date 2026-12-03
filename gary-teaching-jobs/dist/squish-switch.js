@@ -1,7 +1,7 @@
 // Adapted from the React Bits Squish Switch. See licenses/react-bits-LICENSE.md.
 // Theme uses the same spring, velocity squish, hover scale, press and release.
 const mounted = new WeakMap();
-const THEME_VALUES = ['light', 'dark', 'system', 'automatic'];
+const THEME_VALUES = ['light', 'dark', 'automatic'];
 let choiceSequence = 0;
 
 function makeSwitch(doc, change, button, options = {}) {
@@ -242,16 +242,16 @@ function themePresentation(doc) {
   const root = doc.documentElement;
   const win = doc.defaultView;
   const preference = THEME_VALUES.includes(win.garyVisaPreferences?.theme) ? win.garyVisaPreferences.theme
-    : THEME_VALUES.includes(win.garyJobsTheme?.preference) ? win.garyJobsTheme.preference : 'system';
+    : THEME_VALUES.includes(win.garyJobsTheme?.preference) ? win.garyJobsTheme.preference : 'automatic';
   const resolved = root.dataset.visaTheme || root.dataset.jobsTheme || (preference === 'dark' ? 'dark' : 'light');
   const vi = root.lang === 'vi';
   const words = vi
-    ? {light: 'Sáng', dark: 'Tối', system: 'Hệ thống', automatic: 'Tự động', name: 'Giao diện', now: 'đang'}
-    : {light: 'Light', dark: 'Dark', system: 'System', automatic: 'Automatic', name: 'Appearance', now: 'currently'};
-  const mark = vi ? {light: 'S', dark: 'T', system: 'H', automatic: 'A'} : {light: 'L', dark: 'D', system: 'S', automatic: 'A'};
+    ? {light: 'Sáng', dark: 'Tối', automatic: 'Tự động', name: 'Giao diện', now: 'đang'}
+    : {light: 'Light', dark: 'Dark', automatic: 'Automatic', name: 'Appearance', now: 'currently'};
+  const mark = vi ? {light: 'S', dark: 'T', automatic: 'A'} : {light: 'L', dark: 'D', automatic: 'A'};
   const selected = words[preference];
   const active = String(words[resolved] || resolved).toLocaleLowerCase(vi ? 'vi' : 'en');
-  const label = (preference === 'system' || preference === 'automatic') ? `${words.name}, ${selected}, ${words.now} ${active}` : `${words.name}, ${selected}`;
+  const label = preference === 'automatic' ? `${words.name}, ${selected}, ${words.now} ${active}` : `${words.name}, ${selected}`;
   return {
     index: THEME_VALUES.indexOf(preference),
     value: preference,

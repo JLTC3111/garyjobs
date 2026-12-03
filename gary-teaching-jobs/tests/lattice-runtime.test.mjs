@@ -170,7 +170,7 @@ function bootPublic({result = published, url = 'https://jobs.garyhome.vn/', lang
   return {dom, w, doc: w.document};
 }
 
-test('lattice styling stays monochrome and system theme resolves to light or dark', () => {
+test('lattice styling stays monochrome and Automatic resolves to light or dark', () => {
   assert.match(latticeCss, /--ll-color:\s*#111111/);
   assert.match(latticeCss, /--ll-color:\s*#ffffff/);
   assert.match(latticeCss, /prefers-reduced-motion:\s*reduce[\s\S]*animation:\s*none!important/);
@@ -179,12 +179,13 @@ test('lattice styling stays monochrome and system theme resolves to light or dar
   const dom = new JSDOM('<!doctype html><html><body></body></html>', {url: 'https://jobs.garyhome.vn/', runScripts: 'outside-only', virtualConsole});
   const w = dom.window;
   w.matchMedia = query => ({matches: query.includes('dark'), addEventListener() {}, removeEventListener() {}});
-  w.localStorage.setItem('gary-jobs-theme', 'system');
+  w.Date.prototype.getHours = () => 22;
+  w.localStorage.setItem('gary-jobs-theme', 'automatic');
   vm.runInContext(fs.readFileSync(new URL('../dist/jobs-theme-init.js', import.meta.url), 'utf8'), dom.getInternalVMContext());
   assert.equal(w.document.documentElement.dataset.jobsTheme, 'dark');
   w.setGaryJobsTheme('light');
   assert.equal(w.document.documentElement.dataset.jobsTheme, 'light');
-  w.setGaryJobsTheme('system');
+  w.setGaryJobsTheme('automatic');
   assert.equal(w.document.documentElement.dataset.jobsTheme, 'dark');
   dom.window.close();
 });

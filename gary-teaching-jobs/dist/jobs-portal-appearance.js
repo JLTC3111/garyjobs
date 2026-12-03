@@ -15,8 +15,8 @@ export function mountPortalAppearance(doc=document) {
       close:vi?'Đóng tùy chọn':'Close preferences',
       appearance:vi?'Giao diện':'Appearance',
       portal:vi?'Cổng thông tin':'Portal',
-      help:vi?'Hệ thống theo cài đặt thiết bị. Tự động theo giờ địa phương.':'System follows your device. Automatic follows local time.',
-      labels:vi?['Sáng','Tối','Hệ thống','Tự động']:['Light','Dark','System','Automatic'],
+      help:vi?'Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.':'Automatic uses light from 6 AM to 6 PM local time.',
+      labels:vi?['Sáng','Tối','Tự động']:['Light','Dark','Automatic'],
     };
   };
   let open=false;
@@ -43,7 +43,7 @@ export function mountPortalAppearance(doc=document) {
     if(trigger)trigger.setAttribute('aria-label',t.preferences);
     if(closeButton)closeButton.setAttribute('aria-label',t.close);
     [...select.options].forEach((option,index)=>{option.textContent=t.labels[index];});
-    select.value=win.garyJobsTheme?.preference||'system';
+    select.value=win.garyJobsTheme?.preference||'automatic';
   };
   const change=()=>win.setGaryJobsTheme?.(select.value);
   const header=doc.querySelector('.jobs-portal-header');

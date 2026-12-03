@@ -42,7 +42,6 @@ let glassHeroMount;
 let serviceDirectoryMount;
 let headerApps = [];
 let preferencesOpen = false;
-let stopPreferencesLayout;
 function clearHeaderApps() {
   headerApps.forEach(mount => mount.unmount());
   headerApps = [];
@@ -53,7 +52,6 @@ function mountHeaderApps() {
   if (header) headerApps.push(mountGaryApps(header, { ...shared, className: 'gary-apps-menu--header' }));
 }
 const t = (en, vi) => state.lang === 'vi' ? vi : en;
-const themeChoices = [['light','Light','Sáng','sun'],['dark','Dark','Tối','moon'],['system','System','Hệ thống','monitor'],['automatic','Automatic','Tự động','clock']];
 const pick = value => Array.isArray(value) ? value[state.lang === 'vi' ? 1 : 0] : value;
 const icons = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
@@ -68,9 +66,7 @@ const icons = {
   check: '<path d="m5 12 4 4L19 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a18 18 0 0 1 0 18 18 18 0 0 1 0-18Z"/>',
-  sliders: '<path d="M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11M10 4v4m8 2v4M6 16v4"/>',
-  moon: '<path d="M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11Z"/>',
-  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  sliders: '<path d="M3 6h6m4 0h8M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
   books: '<path d="M3 4h5v16H3zM10 4h5v16h-5zM17 5l4-1 3 16-4 1zM4 8h3m4 0h3"/>',
   cap: '<path d="m2 9 10-6 10 6-10 6zM6 12v6q6 5 12 0v-6M22 9v9"/>',
   chat: '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1-5a8.5 8.5 0 1 1 16-3.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>',
@@ -148,16 +144,8 @@ function renderHoloPreference() {
 }
 
 function renderThemeControls() {
-  const preference=window.garyJobsTheme?.preference||'system';
+  const preference=window.garyJobsTheme?.preference||'automatic';
   $$('[data-jobs-theme-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.jobsThemeChoice===preference)));
-  const help=$('#jobs-preferences-theme-help');
-  if(help)help.textContent=preference==='automatic'?t('Uses light appearance from 6 AM to 6 PM local time.','Dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.'):
-    preference==='system'?t('Follows your device appearance settings.','Theo cài đặt giao diện của thiết bị.'):
-    preference==='light'?t('Always uses light appearance.','Luôn dùng giao diện sáng.'):t('Always uses dark appearance.','Luôn dùng giao diện tối.');
-}
-
-function themeButtons(mobile = false) {
-  return themeChoices.map(([value,en,vi,symbol])=>`<button type="button" data-action="theme" data-jobs-theme-choice="${value}" data-preference-focus="${mobile?'mobile-':''}theme-${value}" aria-pressed="false">${mobile?icon(symbol):''}<span>${t(en,vi)}</span></button>`).join('');
 }
 document.addEventListener('gary-jobs:theme', () => { renderThemeControls(); syncHoloBackground(); });
 reducedMotion?.addEventListener?.('change', syncHoloBackground);
@@ -206,16 +194,14 @@ function renderPage() {
         <div class="jobs-preferences"><button type="button" class="jobs-preferences-trigger" id="jobs-preferences-trigger" data-action="preferences" aria-label="${t('Website preferences','Tùy chọn website')}" title="${t('Website preferences','Tùy chọn website')}" aria-haspopup="dialog" aria-controls="jobs-preferences-panel" aria-expanded="${preferencesOpen}">${icon('sliders','jobs-preferences-icon')}</button>
           <div id="jobs-preferences-panel" class="jobs-preferences-panel" role="dialog" aria-modal="false" aria-labelledby="jobs-preferences-title" ${preferencesOpen?'':'hidden'}><div class="jobs-preferences-heading"><h2 id="jobs-preferences-title">${t('Website preferences','Tùy chọn website')}</h2><button type="button" class="jobs-preferences-close" data-action="close-preferences" data-preference-focus="close" aria-label="${t('Close preferences','Đóng tùy chọn')}">${icon('close')}</button></div>
             <div class="jobs-preferences-switches">
-              <fieldset><legend title="${t('Change language','Đổi ngôn ngữ')}">${icon('globe','jobs-language-icon')} ${t('Language','Ngôn ngữ')}</legend>
-                <div class="preferences-inline-row"><span class="preferences-mobile-label" aria-hidden="true">${icon('globe')} ${t('Language','Ngôn ngữ')}</span><div class="jobs-preferences-options" data-squish-key="jobs-public-language"><button type="button" data-action="language" data-language="en" data-squish-target="off" data-preference-focus="language-en" lang="en" aria-pressed="${state.lang==='en'}">EN</button><button type="button" data-action="language" data-language="vi" data-squish-target="on" data-preference-focus="language-vi" lang="vi" aria-pressed="${state.lang==='vi'}">VI</button></div></div>
-              </fieldset>
+              <fieldset><legend title="${t('Change language','Đổi ngôn ngữ')}">${icon('globe','jobs-language-icon')} ${t('Language','Ngôn ngữ')}</legend><div class="jobs-preferences-options" data-squish-key="jobs-public-language"><button type="button" data-action="language" data-language="en" data-squish-target="off" data-preference-focus="language-en" lang="en" aria-pressed="${state.lang==='en'}">English</button><button type="button" data-action="language" data-language="vi" data-squish-target="on" data-preference-focus="language-vi" lang="vi" aria-pressed="${state.lang==='vi'}">Tiếng Việt</button></div></fieldset>
               <fieldset><legend id="jobs-holo-label">${t('Iridescent Background','Quang Phổ')}</legend>
-                <div class="preferences-inline-row"><span class="preferences-mobile-label" aria-hidden="true">${icon('spark')} ${t('Visual effects','Hiệu ứng')}</span><div class="jobs-preferences-options" data-squish-key="jobs-public-holographic" data-squish-mode="effects">
+                <div class="jobs-preferences-options" data-squish-key="jobs-public-holographic" data-squish-mode="effects">
                   <button type="button" role="switch" aria-labelledby="jobs-holo-label" aria-checked="${holoEnabled}" data-action="holo-background" data-squish-target="toggle" data-preference-focus="holographic"><span data-holo-status aria-hidden="true">${holoEnabled?t('On','Bật'):t('Off','Tắt')}</span></button>
-                </div></div>
+                </div>
               </fieldset>
             </div>
-            <fieldset class="jobs-preferences-appearance"><legend id="jobs-preferences-appearance-label">${t('Appearance','Giao diện')}</legend><div class="jobs-preferences-options" data-squish-key="jobs-public-theme" data-squish-mode="theme">${themeButtons()}</div><div class="preferences-mobile-appearance" role="group" aria-labelledby="jobs-preferences-appearance-label">${themeButtons(true)}</div><p class="jobs-preferences-help" id="jobs-preferences-theme-help"></p></fieldset>
+            <fieldset><legend>${t('Appearance','Giao diện')}</legend><div class="jobs-preferences-options" data-squish-key="jobs-public-theme" data-squish-mode="theme">${[['light','Light','Sáng'],['dark','Dark','Tối'],['automatic','Automatic','Tự động']].map(([value,en,vi])=>`<button type="button" data-action="theme" data-jobs-theme-choice="${value}" data-preference-focus="theme-${value}" aria-pressed="false">${t(en,vi)}</button>`).join('')}</div><p class="jobs-preferences-help">${t('Automatic uses light from 6 AM to 6 PM local time.','Tự động dùng giao diện sáng từ 6:00 đến 18:00 theo giờ địa phương.')}</p></fieldset>
           </div>
         </div><a class="button button-primary button-small nav-cta" href="portal.html?access=staff&amp;view=cms">${t('Post a Job', 'Đăng tuyển')}</a><button class="icon-button button-utility menu-toggle" data-action="menu" aria-expanded="false" aria-controls="mobile-nav" aria-label="${t('Open navigation', 'Mở điều hướng')}">${icon('menu')}</button></div>
     </div><nav id="mobile-nav" class="mobile-nav" hidden aria-label="${t('Mobile navigation', 'Điều hướng di động')}"><a href="#opportunities">${t('Find Jobs', 'Tìm việc')}</a><a href="#questions">${t('Guides', 'Cẩm nang')}</a><a href="#life">${t('Life in Vietnam', 'Sống ở Việt Nam')}</a><a href="https://visa.garyhome.vn/" target="_blank" rel="noopener noreferrer">${t('Visa Support', 'Hỗ trợ visa')}</a><a href="#contact">${t('Contact us', 'Liên hệ')}</a><button class="button" data-action="apply">${t('Let’s get started', 'Bắt đầu ngay')} ${arrow()}</button></nav></header></div>
@@ -292,10 +278,7 @@ function renderPage() {
   directoryFocus?.focus({preventScroll:true});
   accountFocus?.focus({preventScroll:true});
   if($('#vacancy-gallery')?.open) renderVacancyGallery();
-  if(preferencesOpen){
-    trackPreferencesLayout();
-    if(preferenceFocus)$(`[data-preference-focus="${preferenceFocus}"]`)?.focus({preventScroll:true});
-  }
+  if(preferencesOpen&&preferenceFocus)$(`[data-preference-focus="${preferenceFocus}"]`)?.focus({preventScroll:true});
 }
 
 const normalizeJobSearch = str => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g,'d');
@@ -825,24 +808,8 @@ function toggleMenu(force) {
   nav.hidden=!open;nav.inert=!open;$('.menu-toggle').setAttribute('aria-expanded',String(open));$('.menu-toggle').setAttribute('aria-label',open?t('Close navigation','Đóng điều hướng'):t('Open navigation','Mở điều hướng'));$('.menu-toggle').innerHTML=icon(open?'close':'menu');
 }
 
-function trackPreferencesLayout() {
-  stopPreferencesLayout?.();
-  const panel=$('#jobs-preferences-panel'), header=panel?.closest('.site-header'), viewport=window.visualViewport;
-  if(!header)return;
-  const fit=()=>panel.style.setProperty('--preferences-room',`${(viewport?viewport.height+viewport.offsetTop:window.innerHeight)-header.getBoundingClientRect().bottom}px`);
-  const observer=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;
-  observer?.observe(header);
-  for(const target of [window,viewport])for(const event of ['resize','scroll'])target?.addEventListener(event,fit,{passive:true});
-  fit();
-  stopPreferencesLayout=()=>{
-    observer?.disconnect();
-    for(const target of [window,viewport])for(const event of ['resize','scroll'])target?.removeEventListener(event,fit);
-    stopPreferencesLayout=undefined;
-  };
-}
 function closePreferences(restoreFocus=false) {
   preferencesOpen=false;
-  stopPreferencesLayout?.();
   const panel=$('#jobs-preferences-panel');if(panel){panel.hidden=true;panel.inert=true;}
   $('#jobs-preferences-trigger')?.setAttribute('aria-expanded','false');
   if(restoreFocus)$('#jobs-preferences-trigger')?.focus({preventScroll:true});
@@ -853,7 +820,6 @@ function openPreferences() {
   $$('.site-header details[open]').forEach(menu=>menu.open=false);
   preferencesOpen=true;
   const panel=$('#jobs-preferences-panel');panel.hidden=false;panel.inert=false;
-  trackPreferencesLayout();
   $('#jobs-preferences-trigger').setAttribute('aria-expanded','true');
   (panel.querySelector('[data-squish-key="jobs-public-language"] [role=switch]') || panel.querySelector('[data-language][aria-pressed="true"]'))?.focus({preventScroll:true});
 }

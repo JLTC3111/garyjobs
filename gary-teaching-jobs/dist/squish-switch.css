@@ -133,9 +133,9 @@
   --ss-width: 248px;
   --ss-height: 38px;
   --ss-inset: 4px;
-  --ss-position: .666667;
+  --ss-position: 1;
   --ss-squish: 1;
-  --ss-stops: 4;
+  --ss-stops: 3;
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -163,9 +163,7 @@
 html[data-visa-theme-preference="light"] [data-squish-mode="theme"] > .squish-choice,
 html[data-jobs-theme-preference="light"] [data-squish-mode="theme"] > .squish-choice { --ss-position: 0; }
 html[data-visa-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice,
-html[data-jobs-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .333333; }
-html[data-visa-theme-preference="system"] [data-squish-mode="theme"] > .squish-choice,
-html[data-jobs-theme-preference="system"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .666667; }
+html[data-jobs-theme-preference="dark"] [data-squish-mode="theme"] > .squish-choice { --ss-position: .5; }
 html[data-visa-theme-preference="automatic"] [data-squish-mode="theme"] > .squish-choice,
 html[data-jobs-theme-preference="automatic"] [data-squish-mode="theme"] > .squish-choice { --ss-position: 1; }
 .squish-choice .squish-switch__options {
