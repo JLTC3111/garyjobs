@@ -20,6 +20,11 @@ export async function staffPortal({caps={read:true,edit:true,publish:true,media:
   bindFeedbackDom(dom.window);
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
+ w.createVacancyOrderWorkspace=(host,{readOnly,language})=>{
+  host.dataset.orderReadOnly=String(readOnly);
+  host.lang=language;
+  return {setVisible:visible=>{host.hidden=!visible;},setLanguage:value=>{host.lang=value;},canLeave:()=>true,destroy:()=>host.remove()};
+ };
 
  Object.defineProperty(w,'innerWidth',{value:width,writable:true});Object.defineProperty(w,'innerHeight',{value:height,writable:true});doc.documentElement.dataset.jobsTheme=theme;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=confirm;

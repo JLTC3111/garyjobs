@@ -33,8 +33,20 @@ let publicDb;
 export async function publicContent(){
  publicDb??=createJobsPublicClient(createClient);
  const rows=[],signal=AbortSignal.timeout(8000);
+ let hasDisplayOrder=true;
+ const fetchPage=from=>{
+  const query=publicDb.from(hasDisplayOrder?'jobs_public_catalogue':'jobs_public_content').select('*');
+  if(hasDisplayOrder)query.order('vacancy_position',{ascending:true,nullsFirst:false});
+  return query.order('published_at',{ascending:false}).order('id').range(from,from+499).abortSignal(signal);
+ };
  for(let from=0;from<10000;from+=500){
-  const page=unwrap(await publicDb.from('jobs_public_content').select('*').order('published_at',{ascending:false}).order('id').range(from,from+499).abortSignal(signal));
+  let result=await fetchPage(from);
+  if(from===0&&['42P01','PGRST205'].includes(result.error?.code)){
+   // The older catalogue continues to work until the additive migration lands.
+   hasDisplayOrder=false;
+   result=await fetchPage(from);
+  }
+  const page=unwrap(result);
   if(!Array.isArray(page))throw new Error('Invalid published catalogue response.');
   rows.push(...page);if(page.length<500)return rows;
  }

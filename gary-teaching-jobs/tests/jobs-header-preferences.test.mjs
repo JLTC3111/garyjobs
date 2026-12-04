@@ -195,6 +195,24 @@ test('Flexible Hours renders with a clock on vacancy cards and the detail view',
   } finally {detail.dom.window.close();home.dom.window.close();}
 });
 
+test('homepage category filters preserve the saved public vacancy sequence', async () => {
+  const records = [
+    ['fixture-third','Third vacancy','public'],
+    ['fixture-second','Second vacancy','universities'],
+    ['fixture-first','First vacancy','public'],
+  ].map(([slug,title_en,category_slug],index)=>({
+    id:slug,kind:'vacancy',slug,title_en,body_en:'Teach English.',
+    vacancy_position:index+1,data:{category_slug,location_slug:'hanoi'},
+  }));
+  const h=await page({records});
+  const titles=()=>[...h.d.querySelectorAll('#job-grid h3')].map(node=>node.textContent);
+  try {
+    assert.deepEqual(titles(),['Third vacancy','Second vacancy','First vacancy']);
+    h.d.querySelector('#job-tabs [data-id=public]').click();
+    assert.deepEqual(titles(),['Third vacancy','First vacancy']);
+  } finally {h.dom.window.close();}
+});
+
 test('Jobs mounts the dashboard Squish Switch for signed-in staff and candidates', async () => {
   for (const access of ['staff','candidate']) {
     const h=await staffPortal({access,view:access==='staff'?'cms':'mine'});

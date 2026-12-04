@@ -29,6 +29,14 @@ export function mountPortalAppearance(doc=document) {
     };
   };
   let open=false;
+  function syncPortalIndicator(){
+    if(!open||!header?.hasAttribute('data-mobile-staff'))return;
+    const active=portalAccess?.querySelector('[aria-current="page"]');
+    if(!active)return;
+    const {left,width}=active.getBoundingClientRect();
+    portalAccess.style.setProperty('--jobs-portal-indicator-offset',`${left-portalAccess.getBoundingClientRect().left}px`);
+    portalAccess.style.setProperty('--jobs-portal-indicator-width',`${width}px`);
+  }
   const setOpen=(next,restore=false)=>{
     if(!panel||!trigger)return;
     open=next;
@@ -36,6 +44,7 @@ export function mountPortalAppearance(doc=document) {
     panel.inert=!open;
     trigger.setAttribute('aria-expanded',String(open));
     if(open){
+      syncPortalIndicator();
       doc.querySelectorAll('.jobs-portal-header details[open]').forEach(menu=>{menu.open=false;});
       const first=header?.hasAttribute('data-mobile-staff')&&!languageButton.disabled
         ? languageButton : panel.querySelector('[role=radiogroup]')||select;
@@ -88,11 +97,13 @@ export function mountPortalAppearance(doc=document) {
     const mobileStaff=win.innerWidth<=900&&doc.body.dataset.jobsStaff==='true';
     placeStaffControls(mobileStaff);
     placePortal(mobileStaff||win.innerWidth<=760);
+    syncPortalIndicator();
     const height=header?.getBoundingClientRect().height;
     if(height)doc.documentElement.style.setProperty('--jobs-portal-header-height',`${height}px`);
   };
   const resize=win.ResizeObserver?new win.ResizeObserver(layout):null;
   if(header)resize?.observe(header);
+  if(portalAccess)resize?.observe(portalAccess);
   win.addEventListener('resize',layout);layout();
   const onPointer=(event)=>{if(open&&!event.target.closest('.jobs-portal-preferences'))setOpen(false);};
   const onFocus=(event)=>{if(open&&!event.target.closest?.('.jobs-portal-preferences'))setOpen(false);};

@@ -20,6 +20,10 @@ async function portal({access,view,user=candidate,caps={},getUser,getCapabilitie
  const w=dom.window,calls={cms:0,destroy:0,applications:0,applicationOptions:[],rpc:[],users:0,signIns:[],registrations:[]};
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
+ w.createVacancyOrderWorkspace=(host,{readOnly})=>{
+  host.dataset.orderReadOnly=String(readOnly);
+  return {setVisible:visible=>{host.hidden=!visible;},setLanguage(){},canLeave:()=>true,destroy:()=>host.remove()};
+ };
  let currentUser=user,authListener;
  if(fastTimeout){const schedule=w.setTimeout.bind(w);w.setTimeout=(fn,delay,...args)=>schedule(fn,delay>=1000?25:delay,...args);}
  w.HTMLElement.prototype.scrollIntoView=function(){};
@@ -113,6 +117,11 @@ test('staff entry opens recruitment for a recruiter without CMS permission',asyn
   await h.settle();
   assert.equal(h.w.document.querySelector('[data-view="applications"] .jobs-nav-label').textContent,'Tuyển dụng');
   assert.match(h.w.document.querySelector('#workspace-view').textContent,/Không gian tuyển dụng/);
+  h.w.document.querySelector('[data-view="vacancy-order"]').click();
+  await h.settle();
+  assert.equal(h.calls.cms,0);
+  assert.equal(h.w.document.querySelector('.jobs-vacancy-order').dataset.orderReadOnly,'true');
+  assert.equal(h.w.document.querySelector('.jobs-vacancy-order').hidden,false);
  }finally{h.dom.window.close();}
 });
 

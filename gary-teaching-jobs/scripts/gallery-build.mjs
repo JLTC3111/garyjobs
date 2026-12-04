@@ -9,6 +9,7 @@ export async function buildGallery({ watch = false } = {}) {
     entryPoints: {
       'photo-gallery': 'src/react-islands.jsx',
       'feedback/action-feedback': 'src/feedback/action-feedback.tsx',
+      'jobs-vacancy-order': 'src/jobs-vacancy-order.jsx',
     },
     outdir: 'dist',
     bundle: true,

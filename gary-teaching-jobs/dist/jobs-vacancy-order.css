@@ -1,0 +1,177 @@
+.vacancy-order-panel {
+  --vo-border: var(--jobs-portal-line);
+  --vo-surface: var(--jobs-portal-surface);
+  --vo-card: var(--jobs-portal-soft);
+  --vo-hover: var(--jobs-portal-raised);
+  --vo-subtle: var(--jobs-portal-selected);
+  --vo-ink: var(--jobs-portal-ink);
+  --vo-muted: var(--jobs-portal-muted);
+  --vo-accent: var(--jobs-portal-accent);
+  container: vacancy-order / inline-size;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--vo-border);
+  border-radius: 12px;
+  background: var(--vo-surface);
+  color: var(--vo-ink);
+}
+
+.vacancy-order-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(8px, 2cqi, 12px);
+  min-height: 44px;
+  margin: -6px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.vacancy-order-header::-webkit-details-marker { display: none; }
+.vacancy-order-header:focus-visible { outline: 2px solid var(--jobs-focus); outline-offset: 3px; }
+.vacancy-order-heading, .vacancy-order-summary { display: flex; align-items: center; gap: clamp(6px, 2cqi, 10px); }
+.vacancy-order-heading { font-size: clamp(1rem, .9rem + .5cqi, 1.25rem); font-weight: 600; line-height: 1.35; }
+.vacancy-order-heading svg, .vacancy-order-summary svg { flex: none; color: var(--vo-accent); }
+.vacancy-order-summary { justify-content: flex-end; flex-wrap: wrap; color: var(--vo-muted); font-size: clamp(.75rem, 2.4cqi, .875rem); text-align: end; }
+.vacancy-order-summary > svg { transition: transform var(--gary-motion-chevron) var(--gary-motion-out); }
+.vacancy-order-panel[open] .vacancy-order-summary > svg { transform: rotate(-180deg); }
+.vacancy-order-description {
+  margin: 12px 0 10px;
+  color: var(--vo-muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.spring-sortable-viewport {
+  position: relative;
+  max-height: min(29rem, 58dvh);
+  overflow: hidden auto;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+}
+.spring-sortable-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spring-sortable-gap);
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.spring-sortable-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.spring-sortable-slot { position: relative; min-width: 0; }
+.spring-sortable-slot[data-dragging="true"] { z-index: 10; }
+.spring-sortable-placeholder {
+  position: absolute;
+  inset-inline: 4px;
+  border-radius: 8px;
+  border: 1px dashed var(--vo-accent);
+  background: var(--vo-subtle);
+  pointer-events: none;
+}
+.spring-sortable-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 48px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--vo-card);
+  color: var(--vo-ink);
+  border: 1px solid var(--vo-border);
+  border-radius: 8px;
+  transform-origin: center;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 220ms ease;
+}
+.spring-sortable-card[data-dragging="true"] {
+  border-color: var(--vo-accent);
+  box-shadow: var(--jobs-popover-shadow);
+  will-change: transform;
+}
+.vacancy-order-position {
+  color: var(--vo-accent);
+  font-size: .875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.vacancy-order-thumbnail {
+  display: block;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--vo-subtle);
+}
+.vacancy-order-no-image { display: grid; place-items: center; color: var(--vo-muted); }
+.vacancy-order-details { min-width: 0; }
+.vacancy-order-title, .vacancy-order-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vacancy-order-title { margin: 0; font-size: clamp(.875rem, .8rem + .3cqi, 1rem); font-weight: 600; line-height: 1.4; }
+.vacancy-order-meta { margin: 4px 0 0; color: var(--vo-muted); font-size: clamp(.7rem, .65rem + .2cqi, .8125rem); line-height: 1.4; }
+.jobs-workspace .spring-sortable-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vo-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+.spring-sortable-handle svg { width: 20px; height: 20px; flex: none; }
+.jobs-workspace .spring-sortable-card[data-dragging="true"] .spring-sortable-handle { cursor: grabbing; color: var(--vo-accent); }
+.jobs-workspace .spring-sortable-handle:focus-visible { outline: 2px solid var(--jobs-focus); outline-offset: 2px; }
+@media (hover: hover) {
+  .spring-sortable-card:hover { background: var(--vo-hover); border-color: var(--vo-accent); }
+  .jobs-workspace .spring-sortable-handle:hover { color: var(--vo-accent); background: var(--vo-subtle); }
+}
+
+.vacancy-order-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vo-border);
+}
+.vacancy-order-unsaved { color: var(--jobs-warning); font-size: .8125rem; font-weight: 600; }
+.vacancy-order-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.jobs-workspace .vacancy-order-actions button, .jobs-workspace .vacancy-order-retry {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px clamp(.5rem, 2cqi, 1rem);
+  border-radius: 8px;
+  font-size: clamp(.75rem, 2.7cqi, .875rem);
+}
+.vacancy-order-message, .vacancy-order-empty { margin: 8px 0 0; color: var(--vo-muted); font-size: .875rem; }
+.vacancy-order-message[role="alert"] { color: var(--jobs-error); }
+.vacancy-order-public-table small { display: block; color: var(--jobs-portal-muted); overflow-wrap: anywhere; }
+
+@container vacancy-order (max-width: 420px) {
+  .spring-sortable-card { grid-template-columns: 22px 48px minmax(0, 1fr) 44px; gap: 8px; padding: 8px; }
+  .vacancy-order-footer { align-items: stretch; flex-direction: column; }
+  .vacancy-order-unsaved:empty { display: none; }
+  .vacancy-order-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jobs-staff-active #workspace-view .vacancy-order-actions button { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spring-sortable-card, .jobs-workspace .spring-sortable-handle, .vacancy-order-summary > svg { transition: none; }
+}

@@ -6,6 +6,11 @@ const labels={
 };
 const key='gary-jobs:staff-sidebar:v1';
 const instances=new WeakMap();
+// Hugeicons CollapseIcon and ExpandIcon, Stroke Rounded. See HUGEICONS-LICENSE.txt.
+const sidebarPaths={
+ collapse:['M13 4L13 7.00002C13 8.88563 13.0001 9.82843 13.5858 10.4142C14.1716 11 15.1144 11 17 11L20 11','M11.0001 20L11 17C11 15.1144 11 14.1715 10.4142 13.5858C9.82843 13 8.88563 13 7.00002 13L4.00006 13'],
+ expand:['M19 12L19 8.99996C19 7.11435 18.9999 6.17155 18.4142 5.58577C17.8284 4.99999 16.8856 4.99999 15 5L12 5.00001','M5 12L5.00003 15C5.00004 16.8856 5.00005 17.8284 5.58584 18.4142C6.17163 19 7.11443 19 9.00004 19L12 19']
+};
 
 export function mountJobsStaffSidebar(doc=document){
  const sidebar=doc.getElementById('jobs-staff-sidebar');
@@ -160,7 +165,11 @@ export function mountJobsStaffSidebar(doc=document){
   const action=phone?copy.hide:showCollapsed?copy.expand:copy.collapse;
   toggle.setAttribute('aria-label',action);
   toggle.title=action;
-  toggleIcon.textContent=phone?'×':'☰';
+  const icon=phone?'close':showCollapsed?'expand':'collapse';
+  if(toggleIcon.dataset.icon!==icon){
+   toggleIcon.dataset.icon=icon;
+   toggleIcon.innerHTML=phone?'×':`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${sidebarPaths[icon].map(path=>`<path d="${path}"/>`).join('')}</svg>`;
+  }
   toggle.querySelector('.jobs-sidebar-toggle-label').textContent=action;
   if(phone){
    toggle.removeAttribute('aria-expanded');

@@ -55,6 +55,28 @@ test('sidebar visibility remains capability-dependent and candidate navigation i
  const h=await staffPortal({access:'candidate',view:'mine'});try{assert.equal(h.doc.body.dataset.jobsStaff,'false');assert.equal(h.doc.querySelectorAll('[data-jobs-nav-group]').length,0);assert.equal(h.doc.querySelector('[data-view=mine]').textContent,'My applications');assert.equal(h.doc.querySelectorAll('#workspace-nav button').length,1);}finally{await h.close();}
 });
 
+test('vacancy order sits above the CMS and recruiters reach it through their read-only workspace',async()=>{
+ const publisher=await staffPortal({caps:{role:'publisher',read:true,edit:true,publish:true}});
+ const recruiter=await staffPortal({caps:{role:'recruiter',recruit:true},view:'applications'});
+ try{
+  const panel=publisher.doc.querySelector('.jobs-vacancy-order');
+  const cms=publisher.doc.querySelector('.gary-cms');
+  assert.equal(panel.nextElementSibling,cms);
+  assert.equal(panel.hidden,false);
+  assert.equal(panel.dataset.orderReadOnly,'false');
+  await publisher.click('[data-collection=guide]');
+  assert.equal(panel.hidden,true);
+  await publisher.click('[data-collection=vacancy]');
+  assert.equal(panel.hidden,false);
+  assert.equal(publisher.doc.querySelector('.jobs-vacancy-order'),panel);
+  await recruiter.click('[data-view=vacancy-order]');
+  assert.equal(recruiter.doc.querySelector('.jobs-vacancy-order').dataset.orderReadOnly,'true');
+  assert.equal(recruiter.doc.querySelector('.jobs-vacancy-order').hidden,false);
+  assert.equal(recruiter.cms,null);
+  assert.deepEqual(recruiter.calls.lists,[]);
+ }finally{await publisher.close();await recruiter.close();}
+});
+
 test('Jobs renders unique Lucide symbols for headings and destinations across sidebar modes',async()=>{
  const sprite=new JSDOM(await readFile(new URL('../dist/assets/staff-nav-icons.svg',import.meta.url),'utf8'),{contentType:'image/svg+xml'});
  const h=await staffPortal({caps:{read:true,edit:true,recruit:true,media:true,view_staff:true,manage_staff:true,role:'admin'}});
@@ -126,10 +148,11 @@ test('Jobs removes revoked links and their traces and keeps the permitted naviga
   await h.changeCapabilities({recruit:true,role:'recruiter'});
   assert.equal(nav.querySelector('[data-view=staff]'),null);
   assert.equal(nav.querySelector('[data-collection]'),null);
+  assert.ok(nav.querySelector('[data-view=vacancy-order]'));
   assert.equal(nav.querySelector('[data-view=applications]'),applications);
   assert.equal(applications.getAttribute('aria-current'),'page');
   assert.equal(new URL(h.w.location.href).searchParams.get('view'),'applications');
-  assert.equal(nav.querySelectorAll('.branched-menu__reach').length,2);
+  assert.equal(nav.querySelectorAll('.branched-menu__reach').length,3);
   assert.equal(nav.querySelectorAll('.branched-menu__reach[stroke-dashoffset="0"]').length,1);
   await h.changeCapabilities({});
   assert.equal(nav.querySelector('[data-jobs-nav-group], .branched-menu__marker'),null);
