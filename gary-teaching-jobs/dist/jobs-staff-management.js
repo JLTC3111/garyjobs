@@ -1,3 +1,4 @@
+import { HoldToRevoke } from './hold-to-confirm.js';
 // Presentation only: the Jobs staff RPCs re-check every permission against current database state.
 import {isConflictResponse} from './conflict-response.js';
 
@@ -282,6 +283,9 @@ export function mountStaffManagement(root,{adapter,language='en',errorText=error
   }else{
    list.innerHTML=shown.length?shown.map(memberMarkup).join(''):`<p class="jobs-empty">${esc(filtered?c.noMatches:c.empty)}</p>`;
   }
+  for(const button of list.querySelectorAll('[data-staff-action=suspend]')){
+   HoldToRevoke(button,{language:lang,onConfirm:staffAction,hasWarning:true});
+  }
   syncControls();
   if(id&&!blocked())rowLauncher(id,action)?.focus({preventScroll:true});
  }
@@ -464,7 +468,11 @@ export function mountStaffManagement(root,{adapter,language='en',errorText=error
 
  function clicked(event){
   const button=event.target.closest?.('[data-staff-action]');
-  if(!button)return;
+  if(button&&!button.hasAttribute('data-hold-to-confirm'))void staffAction(button);
+ }
+
+ function staffAction(button){
+  if(disposed||button.disabled)return;
   const action=button.dataset.staffAction;
   if(action==='close'){dismissDrawer();return;}
   if(action==='clear'){filters.reset();renderList();search.focus();return;}
@@ -483,7 +491,7 @@ export function mountStaffManagement(root,{adapter,language='en',errorText=error
    const active=action==='restore',c=copy(),address=member.email||nameOf(member);
    closeMenu(true);
    if(active===member.active||!ask(active?c.confirmRestore(address,c.roles[member.role]):c.confirmSuspend(address)))return;
-   void run(()=>adapter.update({...updateInput(member),active}),{member,message:strings=>active?strings.restored(address):strings.suspendedNotice(address)});
+   return run(()=>adapter.update({...updateInput(member),active}),{member,message:strings=>active?strings.restored(address):strings.suspendedNotice(address)});
   }
  }
 

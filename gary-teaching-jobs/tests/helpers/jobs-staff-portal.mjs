@@ -1,3 +1,4 @@
+import { confirmAction } from './hold-to-confirm.mjs';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
@@ -38,5 +39,5 @@ export async function staffPortal({caps={read:true,edit:true,publish:true,media:
  w.applicationList=async options=>{calls.applications.push(options);return{records:[],total:0};};w.uploadCv=async()=>{};w.transitionApplication=async()=>{};w.submitApplication=async()=>({});
  const sidebar=mountJobsStaffSidebar(doc);
  const source=(await readFile(new URL('../../dist/jobs-portal.js',import.meta.url),'utf8')).split('\n').filter(line=>!line.startsWith('import ')).join('\n');vm.runInContext(source,dom.getInternalVMContext());await settle();if(cms)await cms.ready;await settle();
- return{dom,w,doc,calls,sidebar,get cms(){return cms;},input(name,value){const element=doc.querySelector(`[name="${name}"]`);element.value=value;element.dispatchEvent(new w.Event('input',{bubbles:true}));return element;},async click(selector){doc.querySelector(selector).click();await settle();},async changeCapabilities(next){caps=next;w.dispatchEvent(new w.Event('focus'));await new Promise(resolve=>setTimeout(resolve,0));await settle();},async close(){cms?.destroy({force:true});sidebar.destroy();dom.window.close();}};
+ return{dom,w,doc,calls,sidebar,get cms(){return cms;},input(name,value){const element=doc.querySelector(`[name="${name}"]`);element.value=value;element.dispatchEvent(new w.Event('input',{bubbles:true}));return element;},async click(selector){confirmAction(doc.querySelector(selector));await settle();},async changeCapabilities(next){caps=next;w.dispatchEvent(new w.Event('focus'));await new Promise(resolve=>setTimeout(resolve,0));await settle();},async close(){cms?.destroy({force:true});sidebar.destroy();dom.window.close();}};
 }

@@ -1,6 +1,7 @@
 import { attachEditorWorkspace } from '../editor-workspace/index.js';
 import { showActionToast } from '../action-toast.js';
 import { isConflictResponse } from '../conflict-response.js';
+import { HoldToArchive, HoldToPublish, HoldToWithdraw } from '../hold-to-confirm.js';
 import { CMS_VERSION, LOCALES, emptyEntry, titleSlug, fieldsFor, getValue, setValue, safeMediaUrl, validateEntry, contentSeoFindings, parsePositiveNumber, positiveNumberOrChecked } from './content.js';
 import { cmsText, validationText } from './copy.js';
 import { localizeFinding } from './seo-findings.js';
@@ -241,6 +242,12 @@ export function mountCms(root, options) {
     const textRequired = key => collection().publishTextFields?.includes(key);
     const textOptional = key => !!collection().publishTextFields && !textRequired(key);
     dialog.innerHTML = `<header><div><p class="cms-eyebrow">${escape(label(collection().label))}</p><h2 id="${id}-editor-heading">${escape(draft.id ? t('edit') : t('add'))}</h2></div>${button('close', t('close'))}</header><form data-cms-editor novalidate><div class="cms-editor-body gw-editor-body" data-gw-body><div data-editor-errors></div><div class="cms-editor-meta">${collection().automaticSlug ? '<p class="cms-hint" data-cms-auto-url></p>' : field('slug', t('slug'))}<p><span class="cms-badge cms-badge-${escape(draft.status)}">${t(draft.status)}</span> · <span data-cms-dirty>${t('clean')}</span></p></div><p class="cms-hint">${t(collection().directPublish ? 'vacancyHint' : 'snapshot')}</p><div class="cms-language-columns">${LOCALES.map(locale => `<section lang="${locale}" aria-label="${locale === 'en' ? 'English' : 'Tiếng Việt'}"><h3>${locale === 'en' ? 'English' : 'Tiếng Việt'}</h3>${field(`title_${locale}`, t('title'), 'text', { locale, required: textRequired(`title_${locale}`), optional: textOptional(`title_${locale}`) })}${field(`summary_${locale}`, t('summary'), 'textarea', { locale, required: textRequired(`summary_${locale}`), optional: textOptional(`summary_${locale}`) })}${field(`body_${locale}`, t('body'), 'textarea', { locale, required: textRequired(`body_${locale}`), optional: textOptional(`body_${locale}`) })}${extraFields.filter(item => item.locale === locale).map(item => field(item.key, label(item.label), item.type, item)).join('')}<details><summary>${t('seo')}</summary>${field(`seo_title_${locale}`, t('seoTitle'), 'text', { locale })}${field(`seo_description_${locale}`, t('seoDescription'), 'textarea', { locale })}</details></section>`).join('')}</div>${extraFields.filter(item => !item.locale).map(item => field(item.key, label(item.label), item.type, item)).join('')}<details class="cms-seo"><summary>${t('seo')}</summary><p class="cms-hint">${t('advisory')}</p><div data-cms-checks></div></details><details class="cms-preview"><summary>${t('preview')}</summary><div class="cms-language-columns" data-cms-preview></div></details><details data-cms-revisions><summary>${t('revision')}</summary><div data-cms-history><p>${t('loadingRevisions')}</p></div></details><p class="cms-dialog-notice" data-editor-notice role="status" aria-live="polite"></p></div><footer class="cms-editor-actions gw-editor-actions" data-gw-actions>${capabilities.edit ? `<button type="submit" class="cms-primary" data-button-variant="save-draft"${disabled(busy)}>${t('save')}</button>${!collection().directPublish || !capabilities.publish ? button('review', t('submit'), '', !draft.id) : ''}` : ''}${capabilities.publish ? `${button('publish', t('publish'), '', !collection().directPublish && (!draft.id || draft.status !== 'review'))}${button('archive', t('archive'), '', !draft.id || draft.status === 'archived')}${adapter.withdraw && publishedVersion(draft) ? button('withdraw', withdrawalText('Withdraw','Gỡ tin')) : ''}` : ''}${button('close', t('cancel'), 'data-button-variant="cancel" ')}</footer></form>`;
+    const holdButtons = { archive: HoldToArchive, withdraw: HoldToWithdraw };
+    if (collection().directPublish || ['vacancy', 'guide', 'article'].includes(draft.kind)) holdButtons.publish = HoldToPublish;
+    for (const [action, attach] of Object.entries(holdButtons)) {
+      const control = dialog.querySelector(`[data-action="${action}"]`);
+      if (control) attach(control, {language, onConfirm: runAction, hasWarning: action !== 'publish' || !collection().directPublish});
+    }
     if (draft.kind === 'vacancy' && adapter.mountVacancyImage) {
       const slot = root.ownerDocument.createElement('section');
       dialog.querySelector('[data-cms-history]').closest('details').before(slot);
@@ -434,8 +441,13 @@ export function mountCms(root, options) {
     if (fade) await fade.finished.catch(() => {});
   }
   async function onClick(event) {
-    const target = event.target.closest('[data-action]'); if (!target || !root.contains(target) || target.disabled || busy) return;
+    const target = event.target.closest('[data-action]');
+    if (!target || target.hasAttribute('data-hold-to-confirm')) return;
     event.stopPropagation?.();
+    return runAction(target);
+  }
+  async function runAction(target) {
+    if (disposed || !root.contains(target) || target.disabled || busy) return;
     const action = target.dataset.action;
     if (action === 'focus-issue') { focusField(target.dataset.fieldKey); return; }
     if (action === 'reference-refresh') { const field = referenceFields().find(item => item.key === target.dataset.fieldKey); if (field) await loadReference(field.referenceKind, true); return; }

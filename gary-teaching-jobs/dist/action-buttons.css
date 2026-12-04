@@ -101,6 +101,87 @@ html[data-jobs-theme="dark"] {
   --action-hover: var(--action-teal-hover);
 }
 
+[data-hold-to-confirm] {
+  --hold-confirm-fill: color-mix(in srgb, var(--hold-confirm-accent, var(--action-red)) 72%, black);
+  position: relative;
+  isolation: isolate;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+[data-hold-to-confirm="publish"] { --hold-confirm-accent: var(--action-green-hover); }
+:is([data-hold-to-confirm="archive"], [data-hold-to-confirm="unpublish"], [data-hold-to-confirm="release"],
+    [data-hold-to-confirm="cleanup"][data-button-variant="archive"]) {
+  --hold-confirm-accent: var(--action-archive-hover, var(--action-amber-hover));
+}
+[data-hold-to-confirm="withdraw"] { --hold-confirm-accent: var(--action-withdraw-hover, var(--action-amber-hover)); }
+[data-hold-to-confirm="unpublish"][data-button-variant="save-draft"] { --hold-confirm-accent: var(--action-blue-hover); }
+[data-hold-to-confirm="delete"] {
+  --hold-confirm-fill: color-mix(in srgb, var(--action-red) 65%, var(--action-danger-border));
+}
+[data-hold-to-confirm]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--hold-confirm-fill) 65%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+[data-hold-to-confirm][data-holding]::before { opacity: 1; }
+.jobs-staff-menu-panel [data-hold-to-confirm] { --hold-confirm-align: start; }
+.hold-confirm-content { display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap; }
+.hold-confirm-fill, .hold-confirm-crest {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  justify-items: var(--hold-confirm-align, center);
+  padding-inline: inherit;
+  background: var(--hold-confirm-fill);
+  color: var(--hold-confirm-ink, var(--action-white));
+  pointer-events: none;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(.23, 1, .32, 1);
+}
+.hold-confirm-fill {
+  clip-path: inset(0 calc(100% + 5px) 0 0 round 5px);
+  transition-property: clip-path;
+}
+[data-hold-to-confirm][data-holding] .hold-confirm-fill { clip-path: inset(0 round 5px); }
+.hold-confirm-crest {
+  --hold-confirm-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='200' viewBox='0 0 20 200' preserveAspectRatio='none'%3E%3Cpath d='M0 0H10C18 8 18 25.3 10 33.3S2 58.7 10 66.7S18 92 10 100S2 125.3 10 133.3S18 158.7 10 166.7S2 192 10 200H0Z'/%3E%3C/svg%3E");
+  clip-path: inset(0 round 5px);
+  -webkit-mask: var(--hold-confirm-wave) -6px 0 / 6px 200% repeat-y;
+  mask: var(--hold-confirm-wave) -6px 0 / 6px 200% repeat-y;
+  transition-property: mask-position;
+}
+[data-hold-to-confirm][data-holding] .hold-confirm-crest {
+  -webkit-mask-position: calc(100% + 6px) -64px;
+  mask-position: calc(100% + 6px) -64px;
+}
+[data-hold-to-confirm][data-holding] :is(.hold-confirm-fill, .hold-confirm-crest) {
+  transition-duration: var(--hold-confirm-duration);
+  transition-timing-function: linear;
+}
+[data-hold-pending] { cursor: progress !important; }
+[data-hold-pending]::before {
+  opacity: 1;
+  box-shadow: inset 0 -3px var(--hold-confirm-fill);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-hold-to-confirm]::before { transition: none; }
+  .hold-confirm-fill, .hold-confirm-crest { display: none; }
+  [data-hold-to-confirm][data-holding]::before { box-shadow: inset 0 -3px var(--hold-confirm-fill); }
+}
+
+@media (forced-colors: active) {
+  [data-hold-to-confirm]::before, .hold-confirm-fill, .hold-confirm-crest { forced-color-adjust: none; }
+  [data-hold-to-confirm] { --hold-confirm-fill: Highlight; --hold-confirm-ink: HighlightText; }
+}
+
 @layer action-buttons {
   /* Semantic controls reserve their borders and hit area in every state. */
   [data-button-variant] {
@@ -136,6 +217,7 @@ html[data-jobs-theme="dark"] {
   }
   [data-button-variant][hidden] { display: none !important; }
   [data-button-variant] :where(span, svg, .icon) { color: inherit !important; }
+  [data-hold-to-confirm] :is(.hold-confirm-fill, .hold-confirm-crest) { color: var(--hold-confirm-ink, var(--action-white)) !important; }
   [data-button-variant] svg { flex-shrink: 0; }
 
   /* Only interpolate fills that keep the same readable foreground. */

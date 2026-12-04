@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
@@ -59,7 +60,7 @@ function harness(options = {}) {
   };
   const cms = mountCms(root,{appId:'jobs',language:options.language || 'en',collections:[collection],adapter});
   const find = selector => doc.querySelector(selector);
-  const click = async selector => { const target = find(selector); assert.ok(target,selector); target.click(); await settle(); };
+  const click = async selector => { const target = find(selector); assert.ok(target,selector); confirmAction(target); await settle(); };
   const input = (name,value) => {
     const target = find(`[name="${name}"]`); assert.ok(target,name); target.value = value;
     target.dispatchEvent(new win.Event('input',{bubbles:true})); return target;
@@ -116,7 +117,13 @@ test('a pending Publish blocks duplicate submissions and shows no success until 
   });
   try {
     await h.open(); h.fill(); const editor = h.find('.cms-dialog'),title = h.find('[name="title_en"]');
-    const publish = h.find('[data-action="publish"]'); publish.click(); publish.click(); await settle();
+    const publish = h.find('[data-action="publish"]');
+    publish.click();
+    const press = type => publish.dispatchEvent(new h.win.KeyboardEvent(type,{key:'Enter',bubbles:true,cancelable:true}));
+    press('keydown'); assert.ok(publish.hasAttribute('data-holding'));
+    press('keyup'); assert.ok(!publish.hasAttribute('data-holding'));
+    assert.equal(h.state.calls.transitions.length,0);
+    confirmAction(publish); confirmAction(publish); await settle();
     assert.equal(h.state.calls.saves.length,1); assert.equal(h.state.calls.transitions.length,1);
     assert.equal(editor.open,true); assert.equal(h.find('[name="title_en"]'),title); assert.equal(publish.disabled,true);
     assert.equal(h.find('[data-cms-success]')?.isConnected || false,false);

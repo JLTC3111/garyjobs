@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -215,10 +216,10 @@ test('Add and Edit share a drawer, and the menu confirms versioned suspensions a
   h.key(suspend,'Escape');
   assert.equal(h.doc.activeElement,more);
   assert.equal(panel.hasAttribute('inert'),true);
-  h.answer=false;more.click();suspend.click();
+  h.answer=false;more.click();suspend.click();assert.equal(h.calls.confirms.length,0);confirmAction(suspend);await settle();
   assert.equal(h.calls.update.length,1,'declining the suspension sends nothing');
   assert.match(h.calls.confirms.at(-1),/Suspend Jobs access for editor@example\.test\? Their history and recruitment assignments are kept\./);
-  h.answer=true;more.click();suspend.click();await settle();
+  h.answer=true;more.click();confirmAction(suspend);await settle();
   assert.deepEqual(h.calls.update.at(-1),{user_id:'u-editor',role:'publisher',active:false,display_name:null,version:5});
 
   h.action('u-recruiter','edit').click();

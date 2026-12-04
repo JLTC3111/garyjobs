@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readdir, readFile} from 'node:fs/promises';
@@ -37,7 +38,7 @@ test('a 16:9 crop stays inside the original and can frame the public card', () =
 });
 
 function mount(images, {language = 'en', upload} = {}) {
-  const dom = new JSDOM('<section id="editor"></section>', {url:'https://jobs.example/portal.html'});
+  const dom = new JSDOM('<section id="editor"></section>', {url:'https://jobs.example/portal.html',pretendToBeVisual:true});
   const root = dom.window.document.getElementById('editor');
   const saved = [], uploaded = [];
   const release = mountVacancyImageEditor(root, {
@@ -265,7 +266,7 @@ test('draft save keeps one original image and its crop settings', async () => {
 
 test('permanent delete removes the row only after the photo is gone', async () => {
   const id = '11000000-0000-4000-8000-000000000001';
-  const dom = new JSDOM('<section id="editor"></section>', {url:'https://jobs.example/portal.html'});
+  const dom = new JSDOM('<section id="editor"></section>', {url:'https://jobs.example/portal.html',pretendToBeVisual:true});
   const root = dom.window.document.getElementById('editor');
   dom.window.confirm = () => true;
   const image = {id, width:32, height:32, alt_en:'Room', alt_vi:'Phòng', published:false};
@@ -294,10 +295,10 @@ test('permanent delete removes the row only after the photo is gone', async () =
   };
   try {
     await until(() => root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`));
-    root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`).click();
+    confirmAction(root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`));
     await until(() => root.querySelector('[data-image-status]').textContent === 'The photo could not be deleted. Try again.');
     assert.ok(root.querySelector(`[data-removed-image="${id}"]`));
-    root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`).click();
+    confirmAction(root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`));
     await until(() => root.querySelector('[data-image-status]').textContent === 'Photo permanently deleted.');
     assert.equal(root.querySelector(`[data-removed-image="${id}"]`), null);
     assert.equal(root.querySelector('[data-removed-list]').hidden, true);

@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
@@ -12,7 +13,7 @@ const collection={kind:'vacancy',label:{en:'Vacancies',vi:'Tin tuyển dụng'},
 const record={id:'vacancy-1',kind:'vacancy',slug:'english-teacher',title_en:'English teacher',title_vi:'Giáo viên tiếng Anh',summary_en:'A complete English summary',summary_vi:'Tóm tắt tiếng Việt đầy đủ',body_en:'Detailed English information about this teaching position.',body_vi:'Thông tin tiếng Việt chi tiết về vị trí giảng dạy này.',data:{employer_slug:'school',category_slug:'public-schools',location_slug:'hanoi',contact_email:'recruiter@example.test',closes_on:'2099-12-31'},version:2,status:'review'};
 const choices={employer:[{value:'school',label:{en:'ABC School',vi:'Trường ABC'},status:'published',published:true}],category:[{value:'public-schools',label:{en:'Public schools',vi:'Trường công'},status:'published',published:true}],location:[{value:'hanoi',label:{en:'Hanoi',vi:'Hà Nội'},status:'published',published:true},{value:'danang',label:{en:'Da Nang',vi:'Đà Nẵng'},status:'published',published:true}]};
 function harness({language='en',entry=record,options=choices,referenceOptions,onCreate,onValidate,onTransition,onSave,onWithdraw,publisher=true}={}){
- const dom=new JSDOM('<main id="root"></main>',{url:'https://jobs.garyhome.vn/portal.html'}),root=dom.window.document.querySelector('main'),calls={options:[],creates:[],validation:[],transitions:[],saves:[]};
+ const dom=new JSDOM('<main id="root"></main>',{url:'https://jobs.garyhome.vn/portal.html',pretendToBeVisual:true}),root=dom.window.document.querySelector('main'),calls={options:[],creates:[],validation:[],transitions:[],saves:[]};
   bindFeedbackDom(dom.window);
 
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};dom.window.HTMLElement.prototype.scrollIntoView=function(){};dom.window.confirm=()=>true;
@@ -20,7 +21,7 @@ function harness({language='en',entry=record,options=choices,referenceOptions,on
  if(onWithdraw)adapter.withdraw=onWithdraw;
  const controller=mountCms(root,{appId:'jobs',collections:[collection],language,adapter});
  const input=(selector,value)=>{const el=root.querySelector(selector);assert.ok(el,selector);el.focus();el.value=value;el.dispatchEvent(new dom.window.Event('input',{bubbles:true}));return el;};
- const click=async selector=>{const el=root.querySelector(selector);assert.ok(el,selector);el.click();await settle();};
+ const click=async selector=>{const el=root.querySelector(selector);assert.ok(el,selector);confirmAction(el);await settle();};
  const open=async()=>{await controller.ready;await click('[data-action="edit"]');};
  return {dom,root,calls,controller,input,click,open,close(){controller.destroy({force:true});dom.window.close();}};
 }
@@ -215,7 +216,7 @@ test('duplicate submissions share one pending save and failures retain the draft
 test('changing language during failed publication preflight retains editable fields and field errors',async()=>{
  let rejectCheck;const pending=new Promise((_,reject)=>{rejectCheck=reject;});
  const h=harness({onValidate:()=>pending});try{
-  await h.open();h.root.querySelector('[data-action="publish"]').click();await settle();h.controller.setLanguage('vi');
+  await h.open();await h.click('[data-action="publish"]');h.controller.setLanguage('vi');
   rejectCheck(Object.assign(new Error('Lookup failed'),{issues:[{code:'jobs-reference-lookup-failed',field:'data.employer_slug',params:{kind:'employer'},severity:'critical'}]}));await settle();
   assert.equal(h.root.querySelector('[name="title_en"]').disabled,false);
   assert.equal(h.root.querySelector('button[type="submit"]').disabled,false);

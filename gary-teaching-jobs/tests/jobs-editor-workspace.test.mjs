@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
@@ -87,7 +88,7 @@ test('real CMS retains field errors, dirty guard and submission through maximize
   assert.equal(marker('title_en'),'(Required)');assert.equal(marker('title_vi'),'(Optional)');
   assert.equal(marker('summary_en'),'(Optional)');assert.equal(marker('body_en'),'(Required)');assert.equal(marker('body_vi'),'(Optional)');
   const input=root.querySelector('[name=title_en]');input.value='An unsaved vacancy';input.dispatchEvent(new win.Event('input',{bubbles:true}));assert.equal(cms.isDirty(),true);
-  root.querySelector('[data-action=publish]').click();await settle();const error=root.querySelector('[data-error-for=body_en]');assert.ok(error.textContent);assert.equal(root.querySelector('[name=body_en]').getAttribute('aria-invalid'),'true');
+  confirmAction(root.querySelector('[data-action=publish]'));await settle();const error=root.querySelector('[data-error-for=body_en]');assert.ok(error.textContent);assert.equal(root.querySelector('[name=body_en]').getAttribute('aria-invalid'),'true');
   const form=root.querySelector('form'),toggle=root.querySelector('[data-gw-toggle]');toggle.click();assert.equal(root.querySelector('form'),form);assert.equal(root.querySelector('[name=title_en]'),input);assert.ok(error.textContent);assert.equal(cms.isDirty(),true);
   root.querySelector('[data-action=close]').click();await settle();assert.ok(root.querySelector('dialog').open,'declining the leave warning keeps the editor open');assert.equal(input.value,'An unsaved vacancy');
   toggle.click();root.querySelector('[data-gw-edge=e]').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));toggle.click();

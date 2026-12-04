@@ -1,3 +1,4 @@
+import { HoldToDelete } from './hold-to-confirm.js';
 import {jobsConfig} from './jobs-config.js';
 import {editorialPhoto,imageOptimizationErrorText,optimizeImage} from './image-optimization.js';
 
@@ -632,6 +633,27 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
     alt_vi: image.alt_vi || '',
     published: image.published === true,
   }));
+  async function forgetPhoto(erase) {
+    if (disposed || session || erase.disabled || !forget) return;
+    const id = erase.dataset.imageForget;
+    if (!win.confirm(t('Permanently delete this photo? The file cannot be restored.', 'Xóa vĩnh viễn ảnh này? Tệp không thể được khôi phục.'))) return;
+    erase.disabled = true;
+    removedTicket += 1;
+    status.textContent = t('Deleting photo…', 'Đang xóa ảnh…');
+    const confirmed = await forget(id).then(() => true, () => false);
+    if (disposed) return;
+    const fresh = await loadRemoved();
+    if (disposed) return;
+    if (!fresh) {
+      if (confirmed) removedImages = removedImages.filter(image => image.id !== id);
+      renderRemoved();
+    }
+    const stillListed = removedImages.some(image => image.id === id);
+    status.textContent = stillListed
+      ? message('delete_failed')
+      : t('Photo permanently deleted.', 'Đã xóa ảnh vĩnh viễn.');
+  }
+
   const renderRemoved = () => {
     removedHost.replaceChildren();
     if (!removedImages.length) { removedHost.hidden = true; return; }
@@ -655,8 +677,9 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       toolbar.append(restore);
       if (forget) {
         const erase = textButton('imageForget', image.id, t('Permanently delete', 'Xóa vĩnh viễn'), 'danger');
-        erase.setAttribute('aria-label', `${t('Permanently delete', 'Xóa vĩnh viễn')}: ${localizedAlt(image)}`);
+        erase.setAttribute('aria-label', `${t('Hold to delete', 'Giữ để xóa')}: ${localizedAlt(image)}`);
         erase.disabled = image.published === true;
+        HoldToDelete(erase, { language, hasWarning: true, onConfirm: forgetPhoto });
         toolbar.append(erase);
       }
       item.append(photo, description, toolbar);
@@ -831,34 +854,13 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       }
       if (event.target.closest('[data-image-crop-apply]')) { applyCrop(); return; }
       const restore = event.target.closest('[data-image-restore]');
-      const erase = event.target.closest('[data-image-forget]');
-      if (session && (restore || erase)) return;
+      if (session && restore) return;
       if (restore) {
         const image = removedImages.find(item => item.id === restore.dataset.imageRestore);
         const images = savedFromDom();
         if (!image) return;
         if (images.length >= maxImages) { status.textContent = message('gallery_full'); return; }
         void persist([...images, {...image, cover: images.length === 0}], t('Photo restored to the draft.', 'Đã khôi phục ảnh vào bản nháp.'));
-        return;
-      }
-      if (erase && !erase.disabled && forget) {
-        const id = erase.dataset.imageForget;
-        if (!win.confirm(t('Permanently delete this photo? The file cannot be restored.', 'Xóa vĩnh viễn ảnh này? Tệp không thể được khôi phục.'))) return;
-        erase.disabled = true;
-        removedTicket += 1;
-        void forget(id).then(() => true, () => false).then(async confirmed => {
-          if (disposed) return;
-          const fresh = await loadRemoved();
-          if (disposed) return;
-          if (!fresh) {
-            if (confirmed) removedImages = removedImages.filter(image => image.id !== id);
-            renderRemoved();
-          }
-          const stillListed = removedImages.some(image => image.id === id);
-          status.textContent = stillListed
-            ? message('delete_failed')
-            : t('Photo permanently deleted.', 'Đã xóa ảnh vĩnh viễn.');
-        });
         return;
       }
       const replace = event.target.closest('[data-image-replace]');

@@ -1,3 +1,4 @@
+import { confirmAction } from './helpers/hold-to-confirm.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
@@ -108,14 +109,14 @@ async function setup({language='en',legacy=false,legacySchedule={hours:60},failP
   const collections=await actualCollections(),calls=[],reads=[],db=supabaseShape(pg,calls,reads,{failPublication});
   const publishing=createJobsPublishingAdapter(db,{collections});
   const adapter={...publishing,mountVacancyImage,...(prepare?{prepare:record=>prepare(record,publishing.prepare)}:{}),capabilities:async()=>(await db.rpc('jobs_capabilities')).data,list:async({kind})=>{const records=(await pg.query('select * from public.jobs_cms_entries where kind=$1 order by updated_at desc',[kind])).rows;return {records,total:records.length};},revisions:async()=>[]};
-  const dom=new JSDOM('<main></main>',{url:'https://jobs.garyhome.vn/portal.html'}),root=dom.window.document.querySelector('main');
+  const dom=new JSDOM('<main></main>',{url:'https://jobs.garyhome.vn/portal.html',pretendToBeVisual:true}),root=dom.window.document.querySelector('main');
   bindFeedbackDom(dom.window);
 
   dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};dom.window.HTMLElement.prototype.scrollIntoView=function(){};dom.window.confirm=()=>true;
   const controller=mountCms(root,{appId:'jobs',collections,language,adapter});
   await controller.ready;
   const input=(key,value)=>{const control=root.querySelector(`[name="${key}"]`);assert.ok(control,key);control.value=value;control.dispatchEvent(new dom.window.Event(control.tagName==='SELECT'?'change':'input',{bubbles:true}));return control;};
-  const click=async action=>{const control=root.querySelector(`[data-action="${action}"]`);assert.ok(control,action);assert.equal(control.disabled,false,`${action} must be enabled`);control.click();await settle();};
+  const click=async action=>{const control=root.querySelector(`[data-action="${action}"]`);assert.ok(control,action);assert.equal(control.disabled,false,`${action} must be enabled`);confirmAction(control);await settle();};
   const fill=(hours='60')=>{
     input('title_en','One action teacher');input('body_en','Teach English.');input('data.employer_name_en','Independent English School');
     for(const key of ['category_slug','location_slug']) {
@@ -550,7 +551,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     assert.equal(files.has(first)&&files.has(second),true,'referenced revisions retain their files');
     await h.click('edit');
     await until(()=>h.root.querySelector(`[data-removed-image="${first}"] [data-image-forget]`)?.disabled===false,'removed photo can be deleted');
-    h.root.querySelector(`[data-removed-image="${first}"] [data-image-forget]`).click();
+    confirmAction(h.root.querySelector(`[data-removed-image="${first}"] [data-image-forget]`));
     await until(async()=>!(await system('',()=>h.one('select id from jobs_private.vacancy_images where id=$1',[first]))),'deleted photo row removed');
     await settle();
     assert.equal(files.has(first),false);
