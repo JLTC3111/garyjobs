@@ -176,3 +176,43 @@ test('slower recruitment responses cannot replace rows for the latest filter',as
   assert.doesNotMatch(doc.getElementById('applications-list').textContent,/Old result/);
  }finally{h.dom.window.close();}
 });
+
+test('a language change preserves the live application, consent and selected CV in both directions',async t=>{
+ const {dom,w}=await portal({view:'apply'});t.after(()=>dom.window.close());
+ const doc=w.document,form=doc.querySelector('#persistent-application'),fields=form.elements;
+ const entries={full_name:'Example Teacher',phone:'0123456789',current_location:'Hanoi',message:'Experience in teaching'};
+ for(const [key,value]of Object.entries(entries))fields[key].value=value;
+ fields.consent.checked=true;
+ const cv=new w.File(['fixture'],'cv.pdf',{type:'application/pdf'});
+ Object.defineProperty(fields.cv,'files',{value:[cv]});
+ for(const [language,heading]of [['vi','Ứng tuyển thuận tiện'],['en','Apply with confidence']]){
+  doc.getElementById('portal-language').click();await settle();
+  assert.equal(doc.documentElement.lang,language);
+  assert.equal(doc.querySelector('#workspace-view h1').textContent,heading);
+  assert.equal(doc.querySelector('#persistent-application'),form);
+  for(const [key,value]of Object.entries(entries))assert.equal(fields[key].value,value);
+  assert.equal(fields.consent.checked,true);
+  assert.equal(fields.cv.files[0],cv);
+ }
+});
+
+test('only the latest application click can replace the detail form or report a read error',async t=>{
+ const records=['A','B'].map(id=>({id,stage:'submitted',vacancy_title:'Role '+id,receipt_code:'Receipt '+id,created_at:'2026-10-01',jobs_candidates:{full_name:'Example'}}));
+ const {dom,w}=await portal({view:'applications',caps:{recruit:true},listApplications:async()=>({records,total:2})});
+ t.after(()=>dom.window.close());
+ const pending={},q=selector=>w.document.querySelector(selector);
+ w.db.from=()=>({
+  select(){return this},eq(key,id){this.id=id;return this},order(){return this},limit(){return {data:[]}},
+  single(){return new Promise((resolve,reject)=>{pending[this.id]={resolve:()=>resolve({data:records.find(r=>r.id===this.id)}),reject}})}
+ });
+ for(const outcome of ['resolve','reject']){
+  for(const id of ['A','B'])q('[data-action="open-application"][data-id="'+id+'"]').click();
+  pending.B.resolve();await settle();
+  assert.equal(q('#application-detail h2').textContent,'Receipt B');
+  const draft=q('#note-form textarea');draft.value='Note for B';
+  pending.A[outcome](new Error('obsolete read'));await settle();
+  assert.equal(q('#application-detail h2').textContent,'Receipt B');
+  assert.equal(q('#note-form textarea'),draft);assert.equal(draft.value,'Note for B');
+  assert.doesNotMatch(q('#portal-status').textContent,/obsolete read/);
+ }
+});

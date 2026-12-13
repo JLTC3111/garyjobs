@@ -33,13 +33,15 @@ let publicDb;
 export async function publicContent(){
  publicDb??=createJobsPublicClient(createClient);
  const rows=[],signal=AbortSignal.timeout(8000);
- let hasDisplayOrder=true;
+ let hasDisplayOrder=true,total=null;
  const fetchPage=from=>{
-  const query=publicDb.from(hasDisplayOrder?'jobs_public_catalogue':'jobs_public_content').select('*');
+  const query=publicDb.from(hasDisplayOrder?'jobs_public_catalogue':'jobs_public_content').select('*',from===0?{count:'exact'}:{});
   if(hasDisplayOrder)query.order('vacancy_position',{ascending:true,nullsFirst:false});
-  return query.order('published_at',{ascending:false}).order('id').range(from,from+499).abortSignal(signal);
+  return query.order('published_at',{ascending:false}).order('id').range(from,Math.min(from+499,9999)).abortSignal(signal);
  };
- for(let from=0;from<10000;from+=500){
+ // A server can return fewer than 500 rows even when another page exists.
+ while(rows.length<10000){
+  const from=rows.length;
   let result=await fetchPage(from);
   if(from===0&&['42P01','PGRST205'].includes(result.error?.code)){
    // The older catalogue continues to work until the additive migration lands.
@@ -48,7 +50,9 @@ export async function publicContent(){
   }
   const page=unwrap(result);
   if(!Array.isArray(page))throw new Error('Invalid published catalogue response.');
-  rows.push(...page);if(page.length<500)return rows;
+  if(typeof result.count==='number')total=result.count;
+  rows.push(...page);
+  if(!page.length||(total!==null&&rows.length>=total))return rows;
  }
  throw new Error('Published catalogue exceeds this view limit.');
 }

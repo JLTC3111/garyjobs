@@ -565,7 +565,7 @@ test('vacancy workspace restores reading position across language changes and su
   assert.equal(saved.getAttribute('aria-pressed'),'true');
   assert.ok(d.querySelector('#detail-dialog [data-action-toast-host]'));
   const themes=[...websitePreferences(d).querySelectorAll('[data-jobs-theme-choice]')];
-  assert.deepEqual(themes.map(option=>option.dataset.jobsThemeChoice),['light','dark','system']);
+  assert.deepEqual(themes.map(option=>option.dataset.jobsThemeChoice),['light','dark','automatic']);
   let preference;
   w.setGaryJobsTheme=value=>{preference=value;};
   themes.find(option=>option.dataset.jobsThemeChoice==='dark').click();

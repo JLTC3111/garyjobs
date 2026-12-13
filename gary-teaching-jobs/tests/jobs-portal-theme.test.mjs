@@ -69,7 +69,7 @@ test('portal semantic pairs and actual public vacancy metadata meet AA contrast 
   for(const fg of ['--jobs-control-line','--jobs-focus'])assert.ok(contrast(color(fg),color('--jobs-portal-surface'))>=3,`${mode} ${fg}`);
  }
  assert.match(publicCss,/\.job-location,\.job-employer,\.job-workplace\) \{ color:var\(--jobs-text-secondary\)/);
- assert.match(publicCss,/\.job-benefit \{ color:var\(--jobs-text\)/);
+ assert.match(publicCss,/:is\(\.job-benefit,\.job-summary\) \{ color:var\(--jobs-text\)/);
  assert.match(publicCss,/\.job-card-bottom strong \{ color:var\(--jobs-text\)/);
  assert.match(publicCss,/\.job-card h3 :is\(a,button\) \{ color:var\(--jobs-ink\)/);
  assert.match(publicCss,/\.job-tags>span \{ color:var\(--jobs-text-secondary\);background:var\(--jobs-soft\)/);
@@ -110,23 +110,26 @@ test('portal appearance Squish Switch keeps Light, Dark and Auto with the existi
     assert.equal(theme.querySelector('[role=radio][aria-checked=true]').textContent,'Tự động');
   } finally {switches.destroy();a.controller.destroy();dom.window.close();}
 });
-const successCss=await readFile(new URL('cms-foundation/success-notification.css',root),'utf8');
-function specificity(selector){
- const plain=selector.replace(/::[a-z-]+/g,'').replace(/:[a-z-]+(\([^)]*\))?/g,'.p');
- return [(plain.match(/#[\w-]+/g)||[]).length,(plain.match(/\.[\w-]+|\[[^\]]+\]/g)||[]).length,(plain.match(/[a-z][\w-]*/g)||[]).length];
-}
-function beats(winner,loser){const a=specificity(winner),b=specificity(loser);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false;}
+const successCss=await readFile(new URL('feedback/action-feedback.css',root),'utf8');
 test('toast controls retain readable ink and distinct tones across portal palettes',()=>{
- const sheet=new JSDOM(`<style>${successCss}</style>`,{url:'https://jobs.garyhome.vn/portal.html'}).window.document.styleSheets[0];
- const rules=[...sheet.cssRules].filter(rule=>rule.selectorText);
- const link=rules.find(rule=>rule.selectorText.includes('[data-success-link]'));
- const close=rules.find(rule=>rule.selectorText.endsWith('[data-success-close]'));
- assert.ok(beats(link.selectorText,'.jobs-portal-body :is(a,.jobs-link-button)'));
+ assert.match(html,/href="\.\/feedback\/action-feedback\.css"/);
+ const rules=parse(successCss);
+ const link=rules.find(rule=>rule.selectorText==='.action-toast a');
+ const close=rules.find(rule=>rule.selectorText==='.action-toast button');
  assert.equal(link.style.getPropertyValue('color'),'inherit');
- assert.equal(close.style.getPropertyValue('color'),'inherit');
+ assert.equal(close.style.getPropertyValue('color'),'var(--toast-surface)');
+ assert.equal(close.style.getPropertyPriority('color'),'important');
+ assert.equal(close.style.getPropertyValue('background'),'var(--toast-title)');
+ assert.equal(close.style.getPropertyPriority('background'),'important');
  assert.match(successCss,/prefers-reduced-motion/);
  for(const dark of [false,true]){
   const p=palette(dark),color=name=>resolve(p[name],p),mode=dark?'dark':'light';
+  const toast=rules.find(rule=>dark?/^html\[data-jobs-theme=["']?dark["']?\] \.action-toast$/.test(rule.selectorText):rule.selectorText==='.action-toast');
+  const surface=toast.style.getPropertyValue('--toast-surface').replace(/^#fff$/i,'#ffffff');
+  const title=toast.style.getPropertyValue('--toast-title').replace('var(--toast-ink)',color('--jobs-portal-ink'));
+  // The portal link rule can override inherited toast text. Check both colors.
+  assert.ok(contrast(title,surface)>=4.5,mode+' toast text and inverse dismiss button');
+  assert.ok(contrast(color('--jobs-portal-action'),surface)>=4.5,mode+' portal link on toast');
   for(const tone of ['success','warning','error']){
    const surface=color(`--jobs-${tone}-bg`);
    assert.ok(contrast(color('--jobs-portal-ink'),surface)>=4.5,`${mode} ${tone} text`);

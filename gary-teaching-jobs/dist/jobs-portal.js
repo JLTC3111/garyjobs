@@ -271,7 +271,33 @@ async function renderApplicationForm(){
  const target=workspaceBody(),vacancy=new URL(location.href).searchParams.get('vacancy');
  let job=null;if(vacancy){const r=await db.from('jobs_public_content').select('id,title_en,title_vi').eq('id',vacancy).eq('kind','vacancy').maybeSingle();job=unwrap(r);if(currentGeneration!==generation||!user)return;if(!job){target.innerHTML=`<p class="jobs-alert">${t('This vacancy is closed or unavailable.','Vị trí này đã đóng hoặc không còn khả dụng.')}</p>`;return;}}
  const profile=unwrap(await db.from('jobs_candidates').select('*').eq('id',user.id).maybeSingle())||{};if(currentGeneration!==generation||!user)return;
- target.innerHTML=`<h1>${t('Apply with confidence','Ứng tuyển thuận tiện')}</h1><p>${esc(job?(language==='vi'?job.title_vi:job.title_en):t('General introduction to the recruitment team','Giới thiệu chung với đội ngũ tuyển dụng'))}</p><form id="persistent-application" data-vacancy="${job?.id||''}"><div class="jobs-form-grid"><label>${t('Full name','Họ và tên')}<input name="full_name" required minlength="2" maxlength="100" autocomplete="name" value="${esc(profile.full_name)}"></label><label>${t('Verified account email','Email tài khoản đã xác minh')}<input type="email" value="${esc(user.email)}" disabled></label><label>${t('Phone / WhatsApp','Điện thoại / WhatsApp')}<input name="phone" maxlength="60" value="${esc(profile.phone)}" autocomplete="tel"></label><label>${t('Current location','Nơi đang sống')}<input name="current_location" maxlength="200" value="${esc(profile.current_location)}"></label></div><label>${t('Experience, qualifications and questions','Kinh nghiệm, bằng cấp và câu hỏi')}<textarea name="message" maxlength="5000" rows="6"></textarea></label><label>${t('CV (optional): PDF or DOCX, up to 10 MB','CV (không bắt buộc): PDF hoặc DOCX, tối đa 10 MB')}<input type="file" name="cv" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label class="consent"><input type="checkbox" name="consent" required><span>${t('I agree to this site storing my application and documents for recruitment by the Jobs team. I understand these are not shared automatically with other Gary applications.','Tôi đồng ý để trang lưu hồ sơ và tài liệu phục vụ tuyển dụng bởi đội ngũ Jobs. Hồ sơ không tự động được chia sẻ với các ứng dụng Gary khác.')}</span></label><button class="primary" type="submit" data-button-variant="confirm">${t('Submit application','Nộp hồ sơ')}</button></form>`;
+ target.innerHTML=`<h1 data-apply-text="heading"></h1><p data-apply-text="vacancy"></p>
+  <form id="persistent-application" data-vacancy="${esc(job?.id||'')}">
+   <div class="jobs-form-grid">
+    <label><span data-apply-text="name"></span><input name="full_name" required minlength="2" maxlength="100" autocomplete="name" value="${esc(profile.full_name)}"></label>
+    <label><span data-apply-text="email"></span><input type="email" value="${esc(user.email)}" disabled></label>
+    <label><span data-apply-text="phone"></span><input name="phone" maxlength="60" value="${esc(profile.phone)}" autocomplete="tel"></label>
+    <label><span data-apply-text="location"></span><input name="current_location" maxlength="200" value="${esc(profile.current_location)}"></label>
+   </div>
+   <label><span data-apply-text="message"></span><textarea name="message" maxlength="5000" rows="6"></textarea></label>
+   <label><span data-apply-text="cv"></span><input type="file" name="cv" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+   <label class="consent"><input type="checkbox" name="consent" required><span data-apply-text="consent"></span></label>
+   <button class="primary" type="submit" data-button-variant="confirm"><span data-apply-text="submit"></span></button>
+  </form>`;
+ // Keep the inputs (especially the selected CV) mounted when changing language.
+ const labels={
+  heading:['Apply with confidence','Ứng tuyển thuận tiện'],
+  vacancy:job?[job.title_en||job.title_vi,job.title_vi||job.title_en]:['General introduction to the recruitment team','Giới thiệu chung với đội ngũ tuyển dụng'],
+  name:['Full name','Họ và tên'],email:['Verified account email','Email tài khoản đã xác minh'],
+  phone:['Phone / WhatsApp','Điện thoại / WhatsApp'],location:['Current location','Nơi đang sống'],
+  message:['Experience, qualifications and questions','Kinh nghiệm, bằng cấp và câu hỏi'],
+  cv:['CV (optional): PDF or DOCX, up to 10 MB','CV (không bắt buộc): PDF hoặc DOCX, tối đa 10 MB'],
+  consent:['I agree to this site storing my application and documents for recruitment by the Jobs team. I understand these are not shared automatically with other Gary applications.','Tôi đồng ý để trang lưu hồ sơ và tài liệu phục vụ tuyển dụng bởi đội ngũ Jobs. Hồ sơ không tự động được chia sẻ với các ứng dụng Gary khác.'],
+  submit:['Submit application','Nộp hồ sơ']
+ };
+ const translate=()=>target.querySelectorAll('[data-apply-text]').forEach(node=>{node.textContent=t(...labels[node.dataset.applyText]);});
+ target.querySelector('#persistent-application').addEventListener('jobs:language',translate);
+ translate();
 }
 const recruitmentStats = {
  'jobs-stat-active':['Active vacancies','Tin đang tuyển'],
@@ -329,14 +355,24 @@ async function loadApplications(){
  finally{stop();}
 }
 const allowedStages=s=>({submitted:['submitted','screening','rejected','withdrawn'],screening:['screening','shortlisted','rejected','withdrawn'],shortlisted:['shortlisted','interview','rejected','withdrawn'],interview:['interview','offer','rejected','withdrawn'],offer:['offer','hired','rejected','withdrawn']}[s]||[s]);
+let detailRequest;
 async function openApplication(id,{scroll=true,preserveStage=false}={}){
- const recruiting=access==='staff'&&caps.recruit,g=generation;const [a,events,documents,notes]=await Promise.all([db.from('jobs_applications').select('*,jobs_candidates(full_name,email,phone,current_location)').eq('id',id).single(),db.from('jobs_application_events').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),db.from('jobs_application_documents').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),recruiting?db.from('jobs_recruitment_notes').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]})]);
- if(g!==generation||!scroll&&selected?.id!==id)return;
+ // A background refresh after saving A must not supersede a click on B.
+ if(!scroll&&(selected?.id!==id||detailRequest?.id!==id))return;
+ const recruiting=access==='staff'&&caps.recruit,g=generation;
+ const request=detailRequest={id},target=$('#application-detail');
+ const current=()=>g===generation&&detailRequest===request&&target?.isConnected;
+ let results;
+ try{
+  results=await Promise.all([db.from('jobs_applications').select('*,jobs_candidates(full_name,email,phone,current_location)').eq('id',id).single(),db.from('jobs_application_events').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),db.from('jobs_application_documents').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),recruiting?db.from('jobs_recruitment_notes').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]})]);
+ }catch(error){if(current())throw error;return;}
+ if(!current())return;
+ const [application,events,documents,notes]=results.map(unwrap);
  const noteDraft=!scroll?$('#note-form textarea')?.value:null;
  const stageForm=preserveStage?$('#transition-form'):null;
  const stageDraft=stageForm?[stageForm.elements.stage.value,stageForm.elements.assignee.value]:null;
- selected=unwrap(a);const p=selected.jobs_candidates||{};
- $('#application-detail').innerHTML=`<article class="jobs-record"><h2>${esc(selected.receipt_code)}</h2><p>${esc(selected.vacancy_title)} · <span class="jobs-stage">${stageLabel(selected.stage)}</span></p>${recruiting?`<p>${esc(p.full_name)} · ${esc(p.email)} · ${esc(p.phone)} · ${esc(p.current_location)}</p>`:''}<pre>${esc(selected.message)}</pre><div class="jobs-detail-grid"><section><h3>${t('Progress (latest 100 events)','Tiến độ (100 hoạt động gần nhất)')}</h3><ol>${unwrap(events).map(e=>`<li>${stageLabel(e.stage)} · ${new Date(e.created_at).toLocaleString(language==='vi'?'vi-VN':'en-GB')}</li>`).join('')}</ol></section><section><h3>${t('Private documents (latest 100)','Tài liệu riêng tư (100 tệp gần nhất)')}</h3><ul>${unwrap(documents).map(d=>`<li><button type="button" data-action="document" data-path="${esc(d.object_path)}">${esc(d.file_name)}</button></li>`).join('')}</ul>${selected.candidate_id===user.id?`<form id="upload-cv"><label>${t('Attach CV: PDF or DOCX, up to 10 MB','Đính kèm CV: PDF hoặc DOCX, tối đa 10 MB')}<input type="file" name="cv" accept=".pdf,.docx" required></label><button type="submit" data-button-variant="confirm">${t('Upload privately','Tải lên riêng tư')}</button></form>`:''}</section></div>${recruiting?`<form id="transition-form"><div class="jobs-form-grid"><label>${t('Recruitment stage','Giai đoạn tuyển dụng')}<select name="stage">${allowedStages(selected.stage).map(s=>`<option value="${s}" ${s===selected.stage?'selected':''}>${stageLabel(s)}</option>`).join('')}</select></label><label>${t('Assigned recruiter','Chuyên viên phụ trách')}<select name="assignee"><option value="">${t('Unassigned','Chưa phân công')}</option>${roster.map(s=>`<option value="${s.user_id}" ${s.user_id===selected.assigned_staff_id?'selected':''}>${esc(s.full_name)}</option>`).join('')}</select></label></div><button type="submit" data-button-variant="save">${t('Save stage and assignment','Lưu giai đoạn và phân công')}</button></form><h3>${t('Private recruitment notes','Ghi chú tuyển dụng riêng tư')}</h3>${unwrap(notes).map(n=>`<p>${esc(n.body)}</p>`).join('')}<p class="jobs-meta">${t('Latest 20 notes. Notes are not visible to candidates.','20 ghi chú gần nhất. Ứng viên không xem được ghi chú.')}</p><form id="note-form"><label>${t('New note','Ghi chú mới')}<textarea name="body" required maxlength="5000"></textarea></label><button type="submit" data-button-variant="confirm">${t('Add private note','Thêm ghi chú riêng tư')}</button></form>`:''}</article>`;
+ selected=application;const p=selected.jobs_candidates||{};
+ target.innerHTML=`<article class="jobs-record"><h2>${esc(selected.receipt_code)}</h2><p>${esc(selected.vacancy_title)} · <span class="jobs-stage">${stageLabel(selected.stage)}</span></p>${recruiting?`<p>${esc(p.full_name)} · ${esc(p.email)} · ${esc(p.phone)} · ${esc(p.current_location)}</p>`:''}<pre>${esc(selected.message)}</pre><div class="jobs-detail-grid"><section><h3>${t('Progress (latest 100 events)','Tiến độ (100 hoạt động gần nhất)')}</h3><ol>${events.map(e=>`<li>${stageLabel(e.stage)} · ${new Date(e.created_at).toLocaleString(language==='vi'?'vi-VN':'en-GB')}</li>`).join('')}</ol></section><section><h3>${t('Private documents (latest 100)','Tài liệu riêng tư (100 tệp gần nhất)')}</h3><ul>${documents.map(d=>`<li><button type="button" data-action="document" data-path="${esc(d.object_path)}">${esc(d.file_name)}</button></li>`).join('')}</ul>${selected.candidate_id===user.id?`<form id="upload-cv"><label>${t('Attach CV: PDF or DOCX, up to 10 MB','Đính kèm CV: PDF hoặc DOCX, tối đa 10 MB')}<input type="file" name="cv" accept=".pdf,.docx" required></label><button type="submit" data-button-variant="confirm">${t('Upload privately','Tải lên riêng tư')}</button></form>`:''}</section></div>${recruiting?`<form id="transition-form"><div class="jobs-form-grid"><label>${t('Recruitment stage','Giai đoạn tuyển dụng')}<select name="stage">${allowedStages(selected.stage).map(s=>`<option value="${s}" ${s===selected.stage?'selected':''}>${stageLabel(s)}</option>`).join('')}</select></label><label>${t('Assigned recruiter','Chuyên viên phụ trách')}<select name="assignee"><option value="">${t('Unassigned','Chưa phân công')}</option>${roster.map(s=>`<option value="${s.user_id}" ${s.user_id===selected.assigned_staff_id?'selected':''}>${esc(s.full_name)}</option>`).join('')}</select></label></div><button type="submit" data-button-variant="save">${t('Save stage and assignment','Lưu giai đoạn và phân công')}</button></form><h3>${t('Private recruitment notes','Ghi chú tuyển dụng riêng tư')}</h3>${notes.map(n=>`<p>${esc(n.body)}</p>`).join('')}<p class="jobs-meta">${t('Latest 20 notes. Notes are not visible to candidates.','20 ghi chú gần nhất. Ứng viên không xem được ghi chú.')}</p><form id="note-form"><label>${t('New note','Ghi chú mới')}<textarea name="body" required maxlength="5000"></textarea></label><button type="submit" data-button-variant="confirm">${t('Add private note','Thêm ghi chú riêng tư')}</button></form>`:''}</article>`;
  const note=$('#note-form textarea');
  if(note&&noteDraft!=null)note.value=noteDraft;
  if(stageDraft){
@@ -378,6 +414,7 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
  if(cms)cms.setLanguage(language);
  else if(staffPage)staffPage.setLanguage(language);
  else if(talentPage)talentPage.setLanguage(language);
+ else if(view==='apply'&&$('#persistent-application'))$('#persistent-application').dispatchEvent(new Event('jobs:language'));
  else if(!vacancyOrder&&user&&!loading&&!recovery)void renderView().catch(e=>status(errorText(e,language),true,true));
 });
 let accountPhoto='';

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import * as vacancyOptions from '../dist/jobs-vacancy-options.js';
 import {createClient} from '@supabase/supabase-js';
 import {createDiscoveryHandler,readVacancyIndex} from '../api/discovery.js';
 import {createVacancyHandler,readPublishedVacancy} from '../api/vacancy.js';
@@ -200,4 +203,25 @@ test('expired jobs emit no posting and an English-only job keeps one canonical U
   assert.match(english.body,/<html lang="en"/);
   assert.match(english.body,/rel="canonical" href="https:\/\/jobs.garyhome.vn\/jobs\/teacher"/);
   assert.doesNotMatch(english.body,/hreflang="vi"/);
+});
+
+test('the public catalogue matches discovery under a smaller server cap and without totals',async()=>{
+ const source=(await readFile(new URL('../dist/jobs-backend.js',import.meta.url),'utf8')).replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const rows=Array.from({length:205},(_,i)=>({slug:'post-'+String(i).padStart(3,'0'),title_en:'Teaching role'}));
+ for(const legacy of [false,true]){
+  const starts=[];
+  const client=createJobsPublicClient(createClient,async input=>{
+   const {pathname,searchParams}=new URL(input);
+   if(legacy&&pathname.endsWith('jobs_public_catalogue'))return Response.json({code:'PGRST205'},{status:404});
+   const from=Number(searchParams.get('offset')||0),page=rows.slice(from,from+100);
+   starts.push(from);
+   return Response.json(page,{headers:legacy?{}:{'Content-Range':from+'-'+(from+page.length-1)+'/'+rows.length}});
+  });
+  const context=vm.createContext({AbortSignal,createClient:()=>({}),createJobsPublicClient:()=>client,jobsConfig:{},...vacancyOptions});
+  vm.runInContext(source,context);
+  const catalogue=await context.publicContent();
+  assert.deepEqual(starts,legacy?[0,100,200,205]:[0,100,200]);
+  assert.deepEqual(Array.from(catalogue,r=>r.slug),(await readVacancyIndex(client,false)).map(r=>r.slug));
+  assert.equal(catalogue.length,205);
+ }
 });
