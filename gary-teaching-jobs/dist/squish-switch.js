@@ -24,52 +24,76 @@ function makeSwitch(doc, change, button, options = {}) {
   if (button.querySelectorAll('.squish-switch__options span').length !== count) {
     const marks = Array.from({length: count}, () => '<span></span>').join('');
     const hidden = choice ? '' : ' aria-hidden="true"';
-    button.innerHTML = `<span class="squish-switch__track"${hidden}><span class="squish-switch__options">${marks}</span><span class="squish-switch__thumb" aria-hidden="true"><span></span></span></span>${choice ? '<span class="squish-switch__status" aria-live="polite"></span>' : ''}`;
+    button.innerHTML = `<span class="squish-switch__track"${hidden}><span class="squish-switch__options">${marks}</span><span class="squish-switch__thumb" aria-hidden="true"></span></span>${choice ? '<span class="squish-switch__status" aria-live="polite"></span>' : ''}`;
   }
   const track = button.querySelector('.squish-switch__track');
   const states = [...button.querySelectorAll('.squish-switch__options span')];
-  const thumbLabel = button.querySelector('.squish-switch__thumb span');
   const media = win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let checked, index, marks = [], position = 0, velocity = 0, frame = 0, previous = 0, drag = null, skipClick = false;
+  let checked, index, position = 0, velocity = 0, frame = 0, previous = null, drag = null, skipClick = false;
   let travel = choice ? 130 : 38, timer = 0;
+  let origin = 0, started = 0, duration = 0;
+
+  function measureTravel() {
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return;
+    const inset = Number.parseFloat(win.getComputedStyle(button).getPropertyValue('--ss-inset')) || 4;
+    travel = Math.max(1, choice ? (rect.width - inset * 2) * (count - 1) / count : rect.width - rect.height);
+  }
 
   function goal() {
     if (!choice) return checked ? 1 : 0;
     return index / (count - 1);
   }
 
-  function updateThumbLabel() {
-    const slot = choice ? Math.max(0, Math.min(count - 1, Math.round(position * (count - 1)))) : (position > .5 ? 1 : 0);
-    const text = marks[slot] || states[slot]?.textContent || '';
-    if (thumbLabel.textContent !== text) thumbLabel.textContent = text;
-  }
-
-  function paint(stretch = 0) {
+  function paint(speed = 0, phase = 0) {
+    // The spring still moves the indicator. Velocity and distance only
+    // deform its surface, never the labels or their hit targets.
+    const delta = drag ? position - drag.position : goal() - origin;
+    const direction = media?.matches ? 0 : Math.sign(drag ? speed : delta);
+    let scale = 1;
+    if (direction) {
+      const distance = Math.abs(delta) * travel;
+      const stretch = .2 + .15 * Math.min(1, Math.max(0, (distance - 38) / 92));
+      const progress = drag ? 0 : Math.min(1, Math.abs((position - origin) / delta));
+      const pulse = drag ? Math.min(1, Math.abs(speed) * travel / 350)
+        : Math.min(1, 4.5 * progress * (1 - progress), Math.abs(speed / delta) / 4.5);
+      const room = 2 * Math.max(0, Math.min(position, 1 - position)) * (count - 1);
+      const arrival = Math.sin(Math.PI * Math.max(0, phase - .6) / .4);
+      scale += Math.min(room, stretch * pulse) - .04 * arrival;
+    }
+    // Begin restoring the matte fill during the last bit of spring recoil.
+    const glass = direction && phase < .86;
+    if (glass) {
+      const side = direction > 0 ? 'right' : 'left';
+      if (button.dataset.glass !== side) button.dataset.glass = side;
+    } else delete button.dataset.glass;
     button.style.setProperty('--ss-position', String(position));
-    button.style.setProperty('--ss-squish', String(1 + (media?.matches ? 0 : Math.min(.4, Math.abs(stretch) * travel / 600) * .36)));
-    updateThumbLabel();
+    button.style.setProperty('--ss-squish', String(scale));
   }
 
   function stop() {
     if (frame) win.cancelAnimationFrame(frame);
     frame = 0;
-    previous = 0;
+    previous = null;
     velocity = 0;
+    origin = goal();
   }
 
   function spring(now) {
     const next = goal();
-    const dt = previous ? Math.min((now - previous) / 1000, .032) : 1 / 60;
+    if (previous === null) started = now;
+    const phase = Math.min(1, (now - started) / duration);
+    const dt = previous === null ? 1 / 60 : Math.min((now - previous) / 1000, .032);
     previous = now;
     velocity += (170 * (next - position) - 21.5 * velocity) / .9 * dt;
     position += velocity * dt;
-    if (Math.abs(next - position) < .001 && Math.abs(velocity) < .01) {
+    if (phase >= 1) {
       position = next;
       stop();
       paint();
       return;
     }
-    paint(velocity);
+    paint(velocity, phase);
     frame = win.requestAnimationFrame(spring);
   }
 
@@ -80,7 +104,13 @@ function makeSwitch(doc, change, button, options = {}) {
     if (!animate || media?.matches || position === next || typeof win.requestAnimationFrame !== 'function') {
       position = next;
       paint();
-    } else frame = win.requestAnimationFrame(spring);
+    } else {
+      measureTravel();
+      origin = position;
+      button.dataset.glass = next > origin ? 'right' : 'left';
+      duration = 370 + 50 * Math.min(1, Math.abs(next - origin) * travel / 150);
+      frame = win.requestAnimationFrame(spring);
+    }
   }
 
   function present(next, info) {
@@ -94,7 +124,6 @@ function makeSwitch(doc, change, button, options = {}) {
     if (!choice) button.setAttribute('aria-checked', String(checked));
     button.setAttribute('aria-label', info.label);
     button.title = info.title || '';
-    marks = info.marks || [];
     states.forEach((node, slot) => {
       node.textContent = info.labels[slot] || '';
       if (!choice) return;
@@ -110,7 +139,6 @@ function makeSwitch(doc, change, button, options = {}) {
       const status = button.querySelector('.squish-switch__status');
       if (status && previousResolved && previousChoice === info.value && previousResolved !== info.resolved) status.textContent = info.label;
     }
-    updateThumbLabel();
     if (moved) settle(!initial);
   }
 
@@ -146,11 +174,7 @@ function makeSwitch(doc, change, button, options = {}) {
   });
   button.addEventListener('pointerdown', event => {
     if (button.disabled || drag || event.button !== 0) return;
-    const rect = track.getBoundingClientRect();
-    if (choice && rect.width) {
-      const inset = Number.parseFloat(win.getComputedStyle(button).getPropertyValue('--ss-inset')) || 4;
-      travel = Math.max(1, (rect.width - inset * 2) * (count - 1) / count);
-    } else travel = Math.max(1, rect.width - rect.height || travel);
+    measureTravel();
     stop();
     drag = {
       id: event.pointerId, x: event.clientX, position, lastTime: event.timeStamp,
@@ -248,7 +272,6 @@ function themePresentation(doc) {
   const words = vi
     ? {light: 'Sáng', dark: 'Tối', automatic: 'Tự động', name: 'Giao diện', now: 'đang'}
     : {light: 'Light', dark: 'Dark', automatic: 'Auto', name: 'Appearance', now: 'currently'};
-  const mark = vi ? {light: 'S', dark: 'T', automatic: 'A'} : {light: 'L', dark: 'D', automatic: 'A'};
   const selected = words[preference];
   const active = String(words[resolved] || resolved).toLocaleLowerCase(vi ? 'vi' : 'en');
   const label = preference === 'automatic' ? `${words.name}, ${selected}, ${words.now} ${active}` : `${words.name}, ${selected}`;
@@ -257,7 +280,6 @@ function themePresentation(doc) {
     value: preference,
     resolved: resolved === 'dark' ? 'dark' : 'light',
     labels: THEME_VALUES.map(value => words[value]),
-    marks: THEME_VALUES.map(value => mark[value]),
     label,
     title: label
   };

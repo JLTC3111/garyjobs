@@ -23,6 +23,12 @@ async function page({ stored = {}, dark = false, hour = 12, squish = false, path
     removeEventListener(_, fn) { this.listeners = this.listeners.filter(listener => listener !== fn); },
   };
   bindFeedbackDom(dom.window);
+  // Unmount the animated counter while the fixture still owns the DOM globals.
+  const close = w.close;
+  w.close = () => {
+    w.clearCounterValues(w.document, ['job-count-value']);
+    close();
+  };
 
   for (const [key,value] of Object.entries(stored)) w.localStorage.setItem(key,value);
   const motion = { ...query, matches: false, listeners: [] };
@@ -406,4 +412,38 @@ test('theme Squish Switch offers three choices and migrates the legacy setting b
     w.dispatchEvent(new w.Event('pageshow'));
     assert.equal(w.garyJobsTheme.resolved,'dark');
   } finally {h.switches.destroy();h.dom.window.close();}
+});
+
+test('Squish Switch mirrors its glass, stretches further across two stops and restores the matte thumb', async () => {
+  const h = await page({squish:true});
+  try {
+    const theme = h.d.querySelector('[data-squish-mode="theme"] [role="radiogroup"]');
+    theme.querySelector('.squish-switch__track').getBoundingClientRect = () => ({ width: 248, height: 38 });
+    let frame;
+    h.w.requestAnimationFrame = callback => { frame = callback; return 1; };
+    h.w.cancelAnimationFrame = () => { frame = null; };
+    const measure = (key, side, destination) => {
+      theme.dispatchEvent(new h.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      let elapsed = 0, peak = 1, recoil = 1;
+      while (frame && elapsed < 480) {
+        const tick = frame;
+        frame = null;
+        tick(elapsed);
+        if (elapsed === 96) assert.equal(theme.dataset.glass, side);
+        const scale = Number(theme.style.getPropertyValue('--ss-squish'));
+        peak = Math.max(peak, scale);
+        recoil = Math.min(recoil, scale);
+        elapsed += 16;
+      }
+      assert.ok(elapsed - 16 >= 350 && elapsed - 16 <= 450);
+      assert.ok(peak >= 1.2 && peak <= 1.35 && recoil < 1 && recoil >= .95);
+      assert.equal(theme.dataset.glass, undefined);
+      assert.equal(theme.style.getPropertyValue('--ss-squish'), '1');
+      assert.equal(Number(theme.style.getPropertyValue('--ss-position')), destination);
+      return peak;
+    };
+    const short = measure('ArrowLeft', 'left', .5);
+    measure('End', 'right', 1);
+    assert.ok(measure('Home', 'left', 0) > short);
+  } finally { h.switches.destroy(); h.dom.window.close(); }
 });
