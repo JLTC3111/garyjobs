@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import {bindFeedbackDom} from './helpers/feedback-dom.mjs';
 import {staffPortal} from './helpers/jobs-staff-portal.mjs';
@@ -325,6 +326,70 @@ test('mobile navigation keeps its menu icon mounted, destinations intact, and bo
     assert.ok(d.querySelector('#detail-dialog[open] #application-form'));
   } finally {h.dom.window.close();}
 });
+test('public header menus open on mouse entry and close after the pointer leaves both surfaces', {timeout:3000}, async () => {
+  const {w,d} = await page(), slot = d.querySelector('#gary-apps-header');
+  let sharedApps;
+  try {
+    const bundle = await build({entryPoints:['dist/photo-gallery.js'],bundle:true,write:false,format:'iife',globalName:'jobsIslands',platform:'browser'});
+    w.eval(`${bundle.outputFiles[0].text}\nwindow.jobsIslands = jobsIslands;`);
+    slot.replaceChildren();
+    await new Promise(resolve => {
+      const observer = new w.MutationObserver(() => {
+        if (!slot.querySelector('summary')) return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(slot, {childList:true,subtree:true});
+      sharedApps = w.jobsIslands.mountGaryApps(slot, {language:'en',className:'gary-apps-menu--header'});
+    });
+    const nextFrame = () => new Promise(resolve => w.requestAnimationFrame(resolve));
+    const outside = d.querySelector('.desktop-nav');
+    const timers = new Map();
+    let serial = 0;
+    w.setTimeout = callback => { const id = ++serial; timers.set(id, callback); return id; };
+    w.clearTimeout = id => timers.delete(id);
+    const pointer = (node, type, relatedTarget, pointerType = 'mouse') => {
+      node.dispatchEvent(Object.assign(new w.MouseEvent(type, {relatedTarget}), {pointerType}));
+    };
+    for (const [button, content] of [
+      ['#gary-apps-header summary', '#gary-apps-header .gary-apps-menu-panel'],
+      ['#public-account summary', '#public-account .jobs-login-options'],
+      ['#jobs-preferences-trigger', '#jobs-preferences-panel'],
+      ['.menu-toggle', '#mobile-nav'],
+    ]) {
+      const trigger = d.querySelector(button), panel = d.querySelector(content);
+      assert.ok(trigger && panel, button);
+      const details = trigger.closest('details');
+      const isOpen = () => details ? details.open : !panel.hidden;
+      pointer(trigger, 'pointerenter', outside, 'touch');
+      assert.equal(isOpen(), false, button);
+      pointer(trigger, 'pointerenter', outside);
+      assert.equal(isOpen(), true, button);
+      assert.equal(d.activeElement, d.body, button);
+      if (trigger.hasAttribute('aria-expanded')) {
+        await nextFrame();
+        assert.equal(trigger.getAttribute('aria-expanded'), 'true', button);
+      }
+      pointer(trigger, 'pointerleave', outside);
+      assert.equal(timers.size, 1, button);
+      pointer(panel, 'pointerenter', outside);
+      assert.equal(timers.size, 0, button);
+      pointer(panel, 'pointerleave', trigger);
+      assert.equal(timers.size, 0, button);
+      pointer(panel, 'pointerleave', outside);
+      assert.equal(isOpen(), true, button);
+      assert.equal(timers.size, 1, button);
+      for (const close of timers.values()) close();
+      timers.clear();
+      assert.equal(isOpen(), false, button);
+      pointer(trigger, 'pointerenter', outside);
+      outside.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape',bubbles:true}));
+      assert.equal(isOpen(), false, button);
+      assert.equal(d.activeElement, d.body, button);
+    }
+  } finally { sharedApps?.unmount(); w.close(); }
+});
+
 test('language changes retain open preferences, search state, theme and active focus', async () => {
   const h=await page(),{d,w}=h;
   try {

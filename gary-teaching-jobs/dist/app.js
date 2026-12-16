@@ -39,7 +39,6 @@ const initialLanguage=document.documentElement.hasAttribute('data-server-vacancy
 const state = { lang: initialLanguage === 'vi' ? 'vi' : 'en', category: 'all', location: 'all', keyword: '', expanded: false, saved: new Set(readStored('gary-saved-jobs', []).filter?.(id => typeof id === 'string') || []) };
 let photoGalleryMount;
 let glassHeroMount;
-let serviceDirectoryMount;
 let headerApps = [];
 let preferencesOpen = false;
 function clearHeaderApps() {
@@ -173,8 +172,6 @@ function renderPage() {
   const preferenceFocus=$('.jobs-preferences-panel')?.contains(document.activeElement)?document.activeElement.dataset.preferenceFocus:null;
   const previousHub=$('#jobs-glass-hero');
   const previousMosaic=$('#jobs-hero-mosaic');
-  const previousDirectory=$('#gary-apps-directory-slot');
-  const directoryFocus=previousDirectory?.contains(document.activeElement)?document.activeElement:null;
   const previousAccount=$('#public-account');
   const accountFocus=previousAccount?.contains(document.activeElement)?document.activeElement:null;
   $('#vacancy-public-header .site-header')?.remove();
@@ -247,7 +244,6 @@ function renderPage() {
       <section id="teacher-showcase" class="teacher-showcase section-pad" aria-labelledby="teacher-showcase-title" hidden></section>
       <section id="life" class="life-section section-pad"><div class="container"><div class="section-heading"><div><p class="eyebrow">${t('THERE’S A WHOLE LIFE BEYOND THE CLASSROOM', 'CÒN CẢ MỘT CUỘC SỐNG BÊN NGOÀI LỚP HỌC')}</p><h2>${t('Make a living.<br>Make a little <em>more of life.</em>', 'Tạo dựng sự nghiệp.<br>Thêm sắc màu <em>cho cuộc sống.</em>')}</h2></div><p class="section-intro">${t('New routines. Unexpected friendships.<br>Weekends that feel like a world away.<br>This is your invitation to explore.', 'Thói quen mới. Tình bạn bất ngờ.<br>Cuối tuần với những hành trình khác biệt.<br>Mời bạn cùng khám phá.')}</p></div><div id="photo-gallery"></div><div class="life-bottom">${icon('sun')}<p>${t('Come for the teaching. Stay for everything else.', 'Đến vì giảng dạy. Gắn bó vì tất cả những điều còn lại.')}</p><span class="handwritten">${t('That’s the Vietnam feeling.', 'Đó là cảm giác Việt Nam.')}</span></div></div></section>
       <section class="community-section"><div class="container community-top"><div><p class="eyebrow">${t('TEACHERS. TRAVELERS. YOUR PEOPLE.', 'GIÁO VIÊN. NGƯỜI KHÁM PHÁ. CỘNG ĐỒNG CỦA BẠN.')}</p><h2>${t('A place to <em>belong.</em>', 'Một nơi để <em>gắn kết.</em>')}</h2></div><a class="text-button" href="https://www.facebook.com/vnenglishteachingjobs/" target="_blank" rel="noopener noreferrer">${t('Meet the community', 'Gặp gỡ cộng đồng')} ${arrow()}</a></div><div class="community-gallery container">${[5,1,4,2,3].map((n,i)=>`<figure><img src="assets/community-${n}.webp" alt="${pick([['Gary Agency community members sharing a meal', 'Thành viên cộng đồng Gary Agency dùng bữa cùng nhau'],['Teachers visiting an agency partner', 'Giáo viên gặp gỡ đối tác'],['Friends exploring Vietnam by boat', 'Bạn bè khám phá Việt Nam bằng thuyền'],['A teacher and agency partner', 'Giáo viên và đối tác'],['Gary Agency community gathering', 'Buổi gặp mặt cộng đồng Gary Agency']][i])}" loading="lazy" width="600" height="600"></figure>`).join('')}</div><div class="container community-bottom"><span>${icon('heart')}${t('Real moments. Real connections. A life of your own.', 'Khoảnh khắc thật. Kết nối thật. Cuộc sống của riêng bạn.')}</span><a class="inline-link" href="https://www.facebook.com/vnenglishteachingjobs/" target="_blank" rel="noopener noreferrer">@vnenglishteachingjobs ${arrow()}</a></div></section>
-      <div id="gary-apps-directory-slot"></div>
       <section id="questions" class="faq-section section-pad"><div class="container faq-grid"><div><p class="eyebrow">${t('A FEW THINGS YOU MIGHT BE WONDERING', 'MỘT VÀI ĐIỀU BẠN CÓ THỂ MUỐN BIẾT')}</p><h2>${t('Big questions.<br><em>Straight answers.</em>', 'Câu hỏi lớn.<br><em>Giải đáp rõ ràng.</em>')}</h2><p class="body-copy">${t('Still have something on your mind?<br>We’re just a conversation away.', 'Vẫn còn điều bạn muốn hỏi?<br>Chúng tôi luôn sẵn lòng trò chuyện.')}</p><button class="text-button" data-action="contact">${t('Ask our team', 'Hỏi đội ngũ của chúng tôi')} ${arrow()}</button></div><div class="faq-list">${[
         [['Is there a fee to find a teaching job?', 'Tìm việc giảng dạy có mất phí không?'], ['No. Gary Agency does not charge teachers a commission or job placement fee. Separate services, such as visas, document processing or housing, may have their own costs. Ask your recruiter for the details before you commit.', 'Không. Gary Agency không thu hoa hồng hoặc phí giới thiệu việc làm của giáo viên. Các dịch vụ riêng như visa, xử lý giấy tờ hoặc nhà ở có thể có chi phí riêng. Hãy hỏi chuyên viên chi tiết trước khi quyết định.']],
         [['What qualifications will I need?', 'Tôi cần những bằng cấp gì?'], ['Requirements vary by school and role. Many published listings ask for a bachelor’s degree, a TEFL, TESOL or CELTA teaching certificate, and a short introduction video. Some roles have additional language or applicant requirements. Every role’s details are available in its listing.', 'Yêu cầu tùy thuộc trường và vị trí. Nhiều tin yêu cầu bằng cử nhân, chứng chỉ TEFL, TESOL hoặc CELTA và video giới thiệu ngắn. Một số vị trí có điều kiện bổ sung về ngôn ngữ hoặc ứng viên. Xem chi tiết trong từng tin.']],
@@ -263,13 +259,6 @@ function renderPage() {
     $('#public-account').replaceWith(previousAccount);
   }
   if(previousMosaic)$('#jobs-hero-mosaic').replaceWith(previousMosaic);
-  const directory=$('#gary-apps-directory-slot');
-  if(previousDirectory&&serviceDirectoryMount){
-    directory.replaceWith(previousDirectory);
-    serviceDirectoryMount.update?.({language:state.lang});
-  }else{
-    serviceDirectoryMount=mountGaryApps(directory,{kind:'directory',language:state.lang,className:'container'});
-  }
   if(previousHub&&glassHeroMount){$('#jobs-glass-hero').replaceWith(previousHub);glassHeroMount.update?.({locale:state.lang,guidesTarget:managedRecords?.some(record=>record.kind==='guide')?'#published-guides':'#questions'})}
   else if(typeof mountGlassHero==='function')glassHeroMount=mountGlassHero($('#jobs-glass-hero'),{locale:state.lang,guidesTarget:managedRecords?.some(record=>record.kind==='guide')?'#published-guides':'#questions'});
   renderThemeControls();
@@ -283,7 +272,6 @@ function renderPage() {
   syncVacancyRoute();
   syncHoloBackground();
   syncPublishedLattice();
-  directoryFocus?.focus({preventScroll:true});
   accountFocus?.focus({preventScroll:true});
   if($('#vacancy-gallery')?.open) renderVacancyGallery();
   if(preferencesOpen&&preferenceFocus)$(`[data-preference-focus="${preferenceFocus}"]`)?.focus({preventScroll:true});
@@ -829,15 +817,53 @@ function closePreferences(restoreFocus=false) {
   $('#jobs-preferences-trigger')?.setAttribute('aria-expanded','false');
   if(restoreFocus)$('#jobs-preferences-trigger')?.focus({preventScroll:true});
 }
-function openPreferences() {
-  if(preferencesOpen){closePreferences(true);return;}
+function openPreferences(focus = true) {
+  if(preferencesOpen)return;
   toggleMenu(false);
   $$('.site-header details[open]').forEach(menu=>menu.open=false);
   preferencesOpen=true;
   const panel=$('#jobs-preferences-panel');panel.hidden=false;panel.inert=false;
   $('#jobs-preferences-trigger').setAttribute('aria-expanded','true');
-  (panel.querySelector('[data-squish-key="jobs-public-language"] [role=switch]') || panel.querySelector('[data-language][aria-pressed="true"]'))?.focus({preventScroll:true});
+  if(focus)(panel.querySelector('[data-squish-key="jobs-public-language"] [role=switch]') || panel.querySelector('[data-language][aria-pressed="true"]'))?.focus({preventScroll:true});
 }
+
+function setDetailsOpen(trigger, open) {
+  if (!open || trigger.getAttribute('aria-disabled') !== 'true') trigger.parentElement.open = open;
+}
+const headerDropdowns = [
+  ['#gary-apps-header summary', '#gary-apps-header .gary-apps-menu-panel', setDetailsOpen],
+  ['#public-account > summary', '#public-account > .jobs-login-options', setDetailsOpen],
+  ['#jobs-preferences-trigger', '#jobs-preferences-panel', (_, open) => open ? openPreferences(false) : closePreferences()],
+  ['.site-header .menu-toggle', '#mobile-nav', (_, open) => {
+    if (open) closePreferences();
+    toggleMenu(open);
+  }],
+];
+const hoverCloseTimers = new WeakMap();
+function handleHeaderHover(event) {
+  if (event.pointerType !== 'mouse') return;
+  const surface = event.target;
+  const dropdown = headerDropdowns.find(([trigger, panel]) => surface.matches?.(`${trigger}, ${panel}`));
+  if (!dropdown) return;
+  const [triggerSelector, panelSelector, setOpen] = dropdown;
+  const trigger = $(triggerSelector), panel = $(panelSelector);
+  if (!trigger || !panel) return;
+  window.clearTimeout(hoverCloseTimers.get(trigger));
+  if (event.type === 'pointerenter') {
+    if (surface === trigger) setOpen(trigger, true);
+    return;
+  }
+  if (trigger.contains(event.relatedTarget) || panel.contains(event.relatedTarget)) return;
+  // Keep the panel reachable across the space below the trigger.
+  hoverCloseTimers.set(trigger, window.setTimeout(() => {
+    const focused = document.activeElement;
+    if (!trigger.isConnected || (panel.contains(focused) && focused.matches(':focus-visible'))) return;
+    setOpen(trigger, false);
+  }, 220));
+}
+document.addEventListener('pointerenter', handleHeaderHover, true);
+document.addEventListener('pointerleave', handleHeaderHover, true);
+
 document.addEventListener('pointerdown',event=>{
   if(preferencesOpen&&!event.target.closest('.jobs-preferences'))closePreferences();
 });
@@ -846,13 +872,20 @@ document.addEventListener('focusin',event=>{
 });
 document.addEventListener('keydown',event=>{
   if($('#vacancy-gallery')?.open&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();stepVacancyGallery(event.key==='ArrowRight'?1:-1);return;}
-  if(event.key==='Escape'&&preferencesOpen){event.preventDefault();closePreferences(true);}
+  if(event.key!=='Escape')return;
+  if(preferencesOpen){event.preventDefault();closePreferences(!!event.target.closest('.jobs-preferences'));}
+  $$('#gary-apps-header details[open], #public-account[open]').forEach(menu=>{
+    if(!menu.contains(event.target))menu.open=false;
+  });
 });
 document.addEventListener('click',event=>{
   const control=event.target.closest('[data-action]');
   if(!control){if(event.target.closest('#mobile-nav a'))toggleMenu(false);return;}
   const {action,id}=control.dataset;
-  if(action==='preferences')openPreferences();
+  if(action==='preferences'){
+    if(preferencesOpen)closePreferences(true);
+    else openPreferences();
+  }
   if(action==='close-preferences')closePreferences(true);
   if(action==='theme')window.setGaryJobsTheme?.(control.dataset.jobsThemeChoice);
   if(action==='holo-background'){
