@@ -193,6 +193,29 @@ export async function uploadVacancyImage(db, vacancyId, file, onProgress) {
   });
 }
 
+export async function previewVacancyImage(db, imageId) {
+  const session = (await db.auth.getSession()).data.session;
+  if (!session?.access_token || !uuid.test(imageId)) throw imageError('forbidden');
+  const response = await fetch(`${endpoint}?preview=${encodeURIComponent(imageId)}`, {
+    method:'POST', headers:{authorization:`Bearer ${session.access_token}`, apikey:jobsConfig.publishableKey},
+  });
+  if ([401,403].includes(response.status)) {
+    globalThis.dispatchEvent?.(new Event('jobs:access-denied'));
+    throw imageError('forbidden');
+  }
+  if (!response.ok) throw imageError('preview_failed');
+  const result = await response.json();
+  const current = (await db.auth.getSession()).data.session;
+  if (!current?.access_token || current.user?.id !== session.user?.id) throw imageError('forbidden');
+  const url = new URL(result.url);
+  const supabase = url.origin === new URL(jobsConfig.supabaseUrl).origin &&
+    url.pathname === `/storage/v1/object/sign/jobs-vacancy-images/${imageId}` && url.searchParams.has('token');
+  const r2 = /^[a-f0-9]{32}(?:\.(?:eu|us|fedramp))?\.r2\.cloudflarestorage\.com$/.test(url.hostname) &&
+    url.pathname.endsWith(`/${imageId}`) && url.searchParams.has('X-Amz-Signature');
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !(supabase || r2)) throw imageError('preview_failed');
+  return url.href;
+}
+
 export async function forgetVacancyImage(db, imageId) {
   const token = (await db.auth.getSession()).data.session?.access_token;
   if (!token) throw imageError('forbidden');
@@ -632,6 +655,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
     alt_en: image.alt_en || '',
     alt_vi: image.alt_vi || '',
     published: image.published === true,
+    deleting: image.deleting === true,
   }));
   async function forgetPhoto(erase) {
     if (disposed || session || erase.disabled || !forget) return;
@@ -649,9 +673,9 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       renderRemoved();
     }
     const stillListed = removedImages.some(image => image.id === id);
-    status.textContent = stillListed
-      ? message('delete_failed')
-      : t('Photo permanently deleted.', 'Đã xóa ảnh vĩnh viễn.');
+    status.textContent = confirmed && !stillListed
+      ? t('Photo permanently deleted.', 'Đã xóa ảnh vĩnh viễn.')
+      : message('delete_failed');
   }
 
   const renderRemoved = () => {
@@ -674,6 +698,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       toolbar.className = 'jobs-vacancy-image-actions';
       const restore = textButton('imageRestore', image.id, t('Restore', 'Khôi phục'), 'restore');
       restore.setAttribute('aria-label', `${t('Restore', 'Khôi phục')}: ${localizedAlt(image)}`);
+      restore.disabled = image.deleting;
       toolbar.append(restore);
       if (forget) {
         const erase = textButton('imageForget', image.id, t('Permanently delete', 'Xóa vĩnh viễn'), 'danger');
@@ -689,7 +714,15 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
         note.textContent = t('Publish the removal before this photo can be deleted permanently.', 'Xuất bản việc xóa ảnh trước khi có thể xóa vĩnh viễn.');
         item.append(note);
       }
+      if (image.deleting) {
+        const note = win.document.createElement('p');
+        note.className = 'cms-hint';
+        note.textContent = forget ? t('Deletion pending. Retry permanent deletion.', 'Đang chờ xóa. Thử xóa vĩnh viễn lại.')
+          : t('Deletion pending.', 'Đang chờ xóa.');
+        item.append(note);
+      }
       removedHost.append(item);
+      if (image.deleting) continue;
       void preview(image.id).then(url => {
         if (disposed || !photo.isConnected) return;
         photo.src = url;
@@ -858,7 +891,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       if (restore) {
         const image = removedImages.find(item => item.id === restore.dataset.imageRestore);
         const images = savedFromDom();
-        if (!image) return;
+        if (!image || image.deleting || restore.disabled) return;
         if (images.length >= maxImages) { status.textContent = message('gallery_full'); return; }
         void persist([...images, {...image, cover: images.length === 0}], t('Photo restored to the draft.', 'Đã khôi phục ảnh vào bản nháp.'));
         return;

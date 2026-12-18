@@ -281,7 +281,7 @@ test('permanent delete removes the row only after the photo is gone', async () =
     removed:async () => listed.map(item => ({...item})),
     forget:async () => {
       attempts += 1;
-      if (attempts === 1) throw new Error('jobs.vacancy_image_delete_failed');
+      if (attempts === 1) { listed = [{...image,deleting:true}]; throw new Error('jobs.vacancy_image_delete_failed'); }
       listed = [];
     },
   });
@@ -298,6 +298,8 @@ test('permanent delete removes the row only after the photo is gone', async () =
     confirmAction(root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`));
     await until(() => root.querySelector('[data-image-status]').textContent === 'The photo could not be deleted. Try again.');
     assert.ok(root.querySelector(`[data-removed-image="${id}"]`));
+    assert.equal(root.querySelector(`[data-removed-image="${id}"] [data-image-restore]`).disabled,true,'uncertain physical removal blocks restoration');
+    assert.match(root.querySelector(`[data-removed-image="${id}"]`).textContent,/Deletion pending/);
     confirmAction(root.querySelector(`[data-removed-image="${id}"] [data-image-forget]`));
     await until(() => root.querySelector('[data-image-status]').textContent === 'Photo permanently deleted.');
     assert.equal(root.querySelector(`[data-removed-image="${id}"]`), null);

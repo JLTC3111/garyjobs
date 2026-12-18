@@ -134,6 +134,22 @@ order by e.id;
 rollback;
 ```
 
+## Vacancy-image storage pilot (local implementation, 17 December 2026)
+
+The `20261217062539_jobs_vacancy_image_storage_providers.sql` migration adds immutable provider/bucket locators to vacancy images, defaulting historical and legacy reservations to Supabase. New managed reservations read the private `jobs_private.vacancy_image_storage_settings` singleton. The initial setting selects Supabase. The image UUID remains the object key and the published image URL remains addressable by that UUID.
+
+The vacancy-image Edge Function uses the repository-local shared storage adapters and verifies uploaded metadata and storage identity before the service-only readiness transition. Staff previews require the current Jobs editor permission. Supabase preview grants also use the caller's Storage RLS context. R2 preview grants last 120 seconds. Both buckets remain private, with public images streamed through the existing published-snapshot check. Permanent deletion retains the protected Jobs administrator check and records a tokenized provider-specific claim. Uncertain deletions stay visible for retry with restoration disabled until the file outcome is reconciled.
+
+For an authorized isolated staging release, use this order:
+
+1. Apply the new migration to the staging database. Provision a dedicated private R2 bucket and bucket-scoped object read/write credentials that permit bucket and object metadata checks.
+2. Configure the Edge Function's server-only `JOBS_VACANCY_R2_BUCKET`, `JOBS_VACANCY_R2_ACCOUNT_ID`, `JOBS_VACANCY_R2_ACCESS_KEY_ID` and `JOBS_VACANCY_R2_SECRET_ACCESS_KEY`. The optional `JOBS_VACANCY_R2_JURISDICTION` selects the jurisdiction endpoint; its default is `default`. Keep these credentials in managed function secrets. R2 transfers use the server-mediated image upload and delivery routes.
+3. Deploy the compatible Edge Function and portal with the database selection still set to Supabase. Validate existing image previews, publishing, restoration and cleanup. Confirm the previous function's Supabase-only RPCs cannot claim or settle R2 rows.
+4. Enable R2 for new managed reservations by updating the private settings singleton to `provider='r2'` and the exact configured bucket through an authorized database operator. Validate a mixed gallery, draft privacy, publisher/owner permissions, role revocation, interrupted uploads and verified deletion. Review actual storage requests and latency using disposable fixture files.
+5. For a write-selection rollback, set the singleton back to `provider='supabase', bucket='jobs-vacancy-images'`. Keep the compatible function and R2 credentials available for existing R2 images and cleanup.
+
+Local verification uses the targeted vacancy-image handler, editor and workflow tests with fake Auth/Storage and an ephemeral database. Hosted migration, secrets, Edge Function deployment, live R2 service validation and write-selection activation require separate authorization.
+
 ## Rollout (database migration applied; remaining steps pending)
 
 1. Review `supabase/migrations/20261116043122_teaching_jobs_cms_and_recruitment.sql` against the intended shared project. It creates only `jobs_*`/`jobs_private` objects and app bucket guards. No Home/Agency roles are reused.

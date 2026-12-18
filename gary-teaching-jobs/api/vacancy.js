@@ -1,11 +1,10 @@
-import {readFile} from 'node:fs/promises';
 import {createClient} from '@supabase/supabase-js';
 import {createJobsPublicClient} from '../dist/jobs-public-data.js';
 import {escapeText, vacancyCard, vacancyPath, vacancySlug} from '../dist/jobs-public-content.js';
 import {jobParagraphs,jobPosting,jobSchemaJson,jobsOrigin,vacancyAlternates,vacancyLanguagePath,vacancyLanguages,vacancySeoText} from '../dist/jobs-seo.js';
 import {categoryOptions,locationOptions} from '../dist/jobs-vacancy-options.js';
+import {jobsShell as shell} from '../src/jobs-html-shell.js';
 
-const shell = readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
 const db = createJobsPublicClient(createClient);
 
 export async function readPublishedVacancy(slug, client = db) {

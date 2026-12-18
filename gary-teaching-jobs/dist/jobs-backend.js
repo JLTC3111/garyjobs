@@ -5,7 +5,7 @@ import {isConflictResponse,responseError} from './conflict-response.js';
 import {attachCv, validateCv as validateCvFile} from './jobs-cv.js';
 import {contentValidationError,createJobsPublishingAdapter} from './jobs-publishing-adapter.js';
 import {categoryOptions, locationOptions} from './jobs-vacancy-options.js';
-import {forgetVacancyImage, mountVacancyImageEditor, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
+import {forgetVacancyImage, mountVacancyImageEditor, previewVacancyImage, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
 import {editorialPhoto,optimizeImage} from './image-optimization.js';
 // Observe only this app's data/Storage denials; Auth login failures are unrelated.
 async function permissionFetch(input,options){
@@ -73,9 +73,9 @@ export function createCmsAdapter(){return {
   return mountVacancyImageEditor(root,{
    ...options,
    upload:(id,file,progress)=>uploadVacancyImage(db,id,file,progress),
-   removed:async id=>unwrap(await db.rpc('jobs_vacancy_removed_images',{p_vacancy_id:id})),
+   removed:async id=>unwrap(await db.rpc('jobs_vacancy_removed_images_managed',{p_vacancy_id:id})),
    forget:options.canForget?id=>forgetVacancyImage(db,id):undefined,
-   async preview(id){return unwrap(await db.storage.from('jobs-vacancy-images').createSignedUrl(id,120)).signedUrl;},
+   preview:id=>previewVacancyImage(db,id),
   });
  },
  capabilities,

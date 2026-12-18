@@ -13,6 +13,7 @@ import {mountVacancyImageEditor} from '../dist/jobs-vacancy-image.js';
 import {vacancyCard} from '../dist/jobs-public-content.js';
 import {vacancyImageHandler} from '../supabase/functions/jobs-vacancy-image/handler.mjs';
 import {inspectImage} from '../supabase/functions/jobs-vacancy-image/image.mjs';
+import {createStorage, StorageOperationError} from '../supabase/functions/_shared/storage/index.mjs';
 
 const admin='41000000-0000-4000-8000-000000000001';
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
@@ -346,20 +347,84 @@ test('featured image migration works without the optional staff eligibility migr
     assert.equal(await ready(),false,'a recruiter cannot finalize a CMS image');
     await h.pg.query("update jobs_private.staff_members set role='editor' where user_id=$1",[uploader]);
     assert.equal(await ready(),true);
+    await h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket='jobs-vacancy-images-r2'");
+    await h.as(true,uploader);
+    const {asset}=await h.one("select public.jobs_vacancy_image_reserve_managed($1,'image/png',128,32,32) asset",[draft.id]);
+    assert.equal(asset.provider,'r2');assert.equal(asset.key,asset.id);
+    const finalizeManaged='select public.jobs_vacancy_image_ready_managed($1,$2,$3,$4,$5,$6,$7,$8,$9) ready';
+    const proof=[asset.id,asset.provider,asset.bucket,asset.key,'image/png',128,null,null,'opaque-etag'];
+    await assert.rejects(()=>h.one(finalizeManaged,proof),/permission denied/);
+    await assert.rejects(()=>h.one("select jobs_private.reserve_vacancy_image_for_storage($1,'image/png',128,32,32,'r2','other-bucket')",[draft.id]),/permission denied/);
+    await h.pg.exec("reset role;select set_config('request.jwt.claim.sub','',false)");
+    const managedReady=async(args=proof)=>{
+      await h.pg.exec('set role service_role');
+      try{return (await h.one(finalizeManaged,args)).ready;}finally{await h.pg.exec('reset role');}
+    };
+    for(const [index,value] of [[1,'supabase'],[2,'other-bucket'],[3,id],[4,'image/webp'],[5,129],[8,null]]){
+      const altered=[...proof];altered[index]=value;
+      assert.equal(await managedReady(altered),false,'the provider, locator, metadata and R2 evidence must match');
+    }
+    await h.pg.query("update jobs_private.staff_members set active=false where user_id=$1",[uploader]);
+    assert.equal(await managedReady(),false,'a revoked editor cannot finalize an R2 reservation');
+    await h.pg.query("update jobs_private.staff_members set active=true where user_id=$1",[uploader]);
+    assert.equal(await managedReady(),true);
+    await h.as(true,uploader);
+    assert.equal((await h.one('select public.jobs_vacancy_image_preview_reference($1) asset',[asset.id])).asset.etag,'opaque-etag');
+    assert.equal((await h.one('select jobs_private.can_preview_vacancy_image($1) allowed',[asset.id])).allowed,false,'legacy Supabase preview policy excludes R2 references');
   }finally {await h.close();}
 });
 
 test('featured vacancy image survives drafts, replacement, archive, republication and removal',async()=>{
-  const bucket='jobs-vacancy-images', origin='https://supabase.example.test';
-  const files=new Map(), progressSeen=[];
+  const bucket='jobs-vacancy-images', r2Bucket='jobs-vacancy-images-r2', origin='https://supabase.example.test';
+  const supabaseFiles=new Map(), r2Files=new Map(), failRemoval=new Set(), progressSeen=[];
   let h;
   const system=async(role, operation)=>{
     await h.pg.exec('reset role');
     if(role) await h.pg.exec('set role '+role);
     try {return await operation();} finally {await h.as(true);}
   };
+  function fixtureAdapter(provider, files) {
+    return {
+      async upload(ref,body,options){
+        assert.equal(ref.provider,provider);
+        if(files.has(ref.key))throw new StorageOperationError('conflict');
+        const id=provider==='supabase' ? (await system('',()=>h.one('insert into storage.objects(bucket_id,name) values($1,$2) returning id',[bucket,ref.key]))).id : null;
+        const etag=`"${provider}-${ref.key}"`;
+        files.set(ref.key,{body,id,etag,contentType:options.contentType});
+        return provider==='supabase'?{ref,id}:{ref,etag};
+      },
+      async stat(ref){
+        assert.equal(ref.provider,provider);
+        const item=files.get(ref.key);
+        if(!item)throw new StorageOperationError('not_found');
+        return {ref,sizeBytes:item.body.length,contentType:item.contentType,id:item.id,version:null,etag:item.etag};
+      },
+      async download(ref){
+        assert.equal(ref.provider,provider);
+        const item=files.get(ref.key);
+        if(!item)throw new StorageOperationError('not_found');
+        return new Response(item.body).body;
+      },
+      async signDownload(ref,options){
+        assert.equal(options.expiresInSeconds,120);
+        if(!files.has(ref.key))throw new StorageOperationError('not_found');
+        return `${origin}/${provider}/${ref.key}`;
+      },
+      async remove(ref){
+        assert.equal(ref.provider,provider);
+        if(failRemoval.delete(ref.key))throw new StorageOperationError('provider_error');
+        const acknowledged=files.delete(ref.key);
+        if(provider==='supabase')await system('',()=>h.pg.query('delete from storage.objects where bucket_id=$1 and name=$2',[bucket,ref.key]));
+        return {ref,acknowledged};
+      },
+    };
+  }
+  const storage=createStorage({adapters:{supabase:fixtureAdapter('supabase',supabaseFiles),r2:fixtureAdapter('r2',r2Files)},buckets:[
+    {provider:'supabase',bucket,publicRead:false},{provider:'r2',bucket:r2Bucket,publicRead:false},
+  ]});
   const handler=vacancyImageHandler({
     url:origin,publishableKey:'test-publishable',serviceKey:'test-server',cleanupKey:'test-cleanup',
+    storage,previewStorage:authorization=>{assert.equal(authorization,'Bearer test-staff');return storage;},
     async fetcher(url,options){
       const name=url.split('/').pop(), args=options.body&&typeof options.body==='string'?JSON.parse(options.body):{};
       if(name==='jobs_capabilities'){
@@ -367,15 +432,19 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
         const {result}=await h.one('select public.jobs_capabilities() as result');
         return Response.json(result);
       }
-      if(name==='jobs_vacancy_image_reserve'){
+      if(name==='jobs_vacancy_image_reserve_managed'){
         assert.equal(options.headers.authorization,'Bearer test-staff');
-        const result=await h.one('select public.jobs_vacancy_image_reserve($1,$2,$3,$4,$5) as result',Object.values(args));
+        const result=await h.one('select public.jobs_vacancy_image_reserve_managed($1,$2,$3,$4,$5) as result',Object.values(args));
         return Response.json(result.result);
       }
-      if(name==='jobs_vacancy_image_forget'){
+      if(name==='jobs_vacancy_image_preview_reference'){
+        assert.equal(options.headers.authorization,'Bearer test-staff');
+        return Response.json((await h.one('select public.jobs_vacancy_image_preview_reference($1) as result',[args.p_image_id])).result);
+      }
+      if(name==='jobs_vacancy_image_forget_managed'){
         assert.equal(options.headers.authorization,'Bearer test-staff');
         try {
-          const result=await h.one('select public.jobs_vacancy_image_forget($1) as result',[args.p_image_id]);
+          const result=await h.one('select public.jobs_vacancy_image_forget_managed($1) as result',[args.p_image_id]);
           return Response.json(result.result);
         } catch (error) {
           const message=String(error.message||'');
@@ -385,29 +454,17 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
       assert.equal(options.headers.authorization,'Bearer test-server');
       if(url.includes('/rpc/')) {
         const query={
-          jobs_vacancy_image_ready:'select public.jobs_vacancy_image_ready($1) as result',
-          jobs_vacancy_image_published_mime:'select public.jobs_vacancy_image_published_mime($1) as result',
-          jobs_vacancy_image_cleanup_claim:'select coalesce(array_agg(id),array[]::uuid[]) result from public.jobs_vacancy_image_cleanup_claim() id',
-          jobs_vacancy_image_cleanup_finish:'select public.jobs_vacancy_image_cleanup_finish($1) as result',
-          jobs_vacancy_image_release:'select public.jobs_vacancy_image_release($1) as result',
-          jobs_vacancy_image_forgotten:'select public.jobs_vacancy_image_forgotten($1) as result',
+          jobs_vacancy_image_ready_managed:'select public.jobs_vacancy_image_ready_managed($1,$2,$3,$4,$5,$6,$7,$8,$9) as result',
+          jobs_vacancy_image_published_reference:'select public.jobs_vacancy_image_published_reference($1) as result',
+          jobs_vacancy_image_cleanup_claim_managed:"select coalesce(jsonb_agg(item),'[]'::jsonb) result from public.jobs_vacancy_image_cleanup_claim_managed() item",
+          jobs_vacancy_image_cleanup_finish_managed:'select public.jobs_vacancy_image_cleanup_finish_managed($1,$2,$3,$4,$5) as result',
+          jobs_vacancy_image_cleanup_retry_managed:'select public.jobs_vacancy_image_cleanup_retry_managed($1,$2) as result',
         }[name];
         assert.ok(query,name);
         const {result}=await system('service_role',()=>h.one(query,Object.values(args)));
         return Response.json(result ?? null);
       }
-      if(options.method==='POST'){
-        assert.equal(options.headers['x-upsert'],'false');
-        files.set(name,options.body);
-        await system('',()=>h.pg.query('insert into storage.objects(bucket_id,name) values($1,$2)',[bucket,name]));
-        return Response.json({Key:bucket+'/'+name});
-      }
-      if(options.method==='DELETE'){
-        for(const id of args.prefixes)files.delete(id);
-        await system('',()=>h.pg.query('delete from storage.objects where bucket_id=$1 and name=any($2::text[])',[bucket,args.prefixes]));
-        return Response.json([]);
-      }
-      return files.has(name)?new Response(files.get(name)):new Response(null,{status:404});
+      throw Error('Unexpected transport '+url);
     },
   });
   const call=(query,options)=>handler(new Request(origin+'/functions/v1/jobs-vacancy-image?'+query,options));
@@ -420,7 +477,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
       assert.equal(result.status,201);
       return result.json();
     },
-    async removed(id){return (await h.pg.query('select * from public.jobs_vacancy_removed_images($1)',[id])).rows;},
+    async removed(id){return (await h.pg.query('select * from public.jobs_vacancy_removed_images_managed($1)',[id])).rows;},
     async forget(id){
       const result=await call('forget='+id,{method:'POST',headers:{authorization:'Bearer test-staff'}});
       const body=await result.json().catch(()=>({}));
@@ -467,6 +524,8 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     assert.equal((await photos())[0].cover,true);
     assert.equal(await published(),undefined);
     assert.equal((await call('image='+first)).status,404,'draft image is private');
+    assert.equal((await call('preview='+first,{method:'POST'})).status,401);
+    assert.equal((await (await call('preview='+first,{method:'POST',headers:{authorization:'Bearer test-staff'}})).json()).url,`${origin}/supabase/${first}`);
     await h.click('publish');
     await until(async()=>Boolean(await published()),'vacancy published');
     await settle();
@@ -481,11 +540,17 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     assert.deepEqual(inspectImage(stored,'image/webp'),{width:32,height:32});
     assert.equal((await call('image='+first,{headers:{'if-none-match':delivered.headers.get('etag')}})).status,304);
     await h.click('edit');
+    await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket=$1 where singleton",[r2Bucket]));
     const second=await select('Second classroom');
     assert.notEqual(first,second);
     assert.deepEqual((await photos()).map(image=>image.id),[first,second]);
     assert.equal((await published()).data.vacancy_images[0].id,first,'live snapshot keeps the published gallery');
     assert.equal((await call('image='+second)).status,404,'a draft photo is not public');
+    assert.equal((await (await call('preview='+second,{method:'POST',headers:{authorization:'Bearer test-staff'}})).json()).url,`${origin}/r2/${second}`);
+    assert.equal((await system('',()=>h.one('select storage_provider from jobs_private.vacancy_images where id=$1',[second]))).storage_provider,'r2');
+    assert.equal((await system('',()=>h.one('select storage_provider from jobs_private.vacancy_images where id=$1',[first]))).storage_provider,'supabase');
+    assert.equal((await system('',()=>h.one('select count(*)::int n from storage.objects where name=$1',[second]))).n,0,'R2 readiness uses its verified object and creates no synthetic Supabase row');
+    await assert.rejects(()=>system('',()=>h.pg.query("update jobs_private.vacancy_images set storage_provider='supabase',storage_bucket=$2 where id=$1",[second,bucket])),/locator_immutable/);
     await until(()=>h.root.querySelectorAll('[data-image-cover]').length===2,'both photos shown');
     h.root.querySelectorAll('[data-image-cover]')[1].click();
     await until(async()=>(await photos()).find(image=>image.cover).id===second,'cover photo changed');
@@ -504,6 +569,11 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     assert.equal(gallery.image.id,second);
     assert.equal((await call('image='+second)).status,200);
     assert.equal((await call('image='+first)).status,200);
+    const secondHead=await call('image='+second,{method:'HEAD'});
+    assert.equal(secondHead.status,200);assert.equal(secondHead.headers.get('content-type'),'image/webp');
+    assert.equal(Number(secondHead.headers.get('content-length')),r2Files.get(second).body.length);
+    assert.equal((await secondHead.arrayBuffer()).byteLength,0);
+    assert.equal((await system('service_role',()=>h.one('select public.jobs_vacancy_image_published_mime($1) mime',[second]))).mime,null,'legacy public handlers cannot resolve R2 as Supabase');
     await h.click('edit');
     h.root.querySelector(`[data-saved-image="${first}"] [data-image-remove]`).click();
     await until(async()=>(await photos()).length===1&&(await photos())[0].id===second,'one photo removed');
@@ -522,6 +592,9 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     await settle();
     assert.equal((await call('image='+first)).status,404);
     assert.equal((await call('image='+second)).status,200);
+    await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='supabase',bucket=$1 where singleton",[bucket]));
+    assert.equal((await call('image='+second)).status,200,'rollback of new uploads preserves existing published R2 images');
+    await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket=$1 where singleton",[r2Bucket]));
     await h.click('edit');
     h.root.querySelector('[data-image-remove]').click();
     await until(async()=>!(await entry()).data.vacancy_images,'draft photos removed');
@@ -545,17 +618,18 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     ]),/vacancy_image_invalid/);
     const abandoned=await (await send(saved.id,file)).json();
     await system('',()=>h.pg.query("update jobs_private.vacancy_images set created_at=now()-interval '2 days'"));
+    assert.deepEqual((await system('service_role',()=>h.pg.query('select * from public.jobs_vacancy_image_cleanup_claim()'))).rows,[],'legacy cleanup cannot claim the abandoned R2 image');
     assert.equal((await call('cleanup=1',{method:'POST'})).status,403);
     assert.deepEqual(await (await call('cleanup=1',{method:'POST',headers:{'x-jobs-cleanup-key':'test-cleanup'}})).json(),{processed:1});
-    assert.equal(files.has(abandoned.id),false);
-    assert.equal(files.has(first)&&files.has(second),true,'referenced revisions retain their files');
+    assert.equal(r2Files.has(abandoned.id),false);
+    assert.equal(supabaseFiles.has(first)&&r2Files.has(second),true,'referenced revisions retain their files across both providers');
     await h.click('edit');
     await until(()=>h.root.querySelector(`[data-removed-image="${first}"] [data-image-forget]`)?.disabled===false,'removed photo can be deleted');
     confirmAction(h.root.querySelector(`[data-removed-image="${first}"] [data-image-forget]`));
     await until(async()=>!(await system('',()=>h.one('select id from jobs_private.vacancy_images where id=$1',[first]))),'deleted photo row removed');
     await settle();
-    assert.equal(files.has(first),false);
-    assert.equal(files.has(second),true);
+    assert.equal(supabaseFiles.has(first),false);
+    assert.equal(r2Files.has(second),true);
     assert.equal(h.root.querySelector(`[data-removed-image="${first}"]`),null);
 
     const legacy=await h.one('select * from public.jobs_cms_save($1,0)',[
@@ -573,11 +647,49 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     await h.one('select * from public.jobs_cms_save($1,$2)',[
       {...legacyStored,data:{...legacyStored.data,vacancy_images:[]}},legacyStored.version,
     ]);
-    assert.equal((await h.one('select data from public.jobs_cms_entries where id=$1',[legacy.id])).data.vacancy_images,undefined);
+    const removedLegacy=await h.one('select * from public.jobs_cms_entries where id=$1',[legacy.id]);
+    assert.equal(removedLegacy.data.vacancy_images,undefined);
+
+    await assert.rejects(()=>h.one('select public.jobs_vacancy_image_forget($1)',[legacyUpload.id]),/vacancy_image_invalid/);
+    await assert.rejects(()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='supabase' where singleton"),/permission denied/);
+    const ordinaryEditor='41000000-0000-4000-8000-000000000099';
+    await system('',async()=>{
+      await h.pg.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[ordinaryEditor,'editor@example.test']);
+      await h.pg.query("insert into jobs_private.staff_members(user_id,role) values($1,'editor')",[ordinaryEditor]);
+    });
+    await h.as(true,ordinaryEditor);
+    await assert.rejects(()=>h.one('select public.jobs_vacancy_image_forget_managed($1)',[legacyUpload.id]),error=>error.code==='42501');
+    await assert.rejects(()=>h.one('select public.jobs_vacancy_image_cleanup_claim_managed()'),/permission denied/);
+    await h.as(true);
+
+    failRemoval.add(legacyUpload.id);
+    const forgetR2=()=>call('forget='+legacyUpload.id,{method:'POST',headers:{authorization:'Bearer test-staff'}});
+    assert.equal((await forgetR2()).status,502);
+    assert.equal(r2Files.has(legacyUpload.id),true);
+    const pending=await system('',()=>h.one('select state,delete_token,delete_kind from jobs_private.vacancy_images where id=$1',[legacyUpload.id]));
+    assert.equal(pending.state,'discarding');assert.equal(pending.delete_kind,'forget');
+    assert.equal((await h.one('select deleting from public.jobs_vacancy_removed_images_managed($1) where id=$2',[legacy.id,legacyUpload.id])).deleting,true);
+    assert.equal((await call('preview='+legacyUpload.id,{method:'POST',headers:{authorization:'Bearer test-staff'}})).status,404);
+    await assert.rejects(()=>h.one('select * from public.jobs_cms_save($1,$2)',[{
+      ...removedLegacy,data:{...removedLegacy.data,vacancy_images:legacyStored.data.vacancy_images},
+    },removedLegacy.version]),/vacancy_image_invalid/);
+    await system('service_role',()=>h.one('select public.jobs_vacancy_image_cleanup_finish($1)',[[legacyUpload.id]]));
+    assert.ok(await system('',()=>h.one('select id from jobs_private.vacancy_images where id=$1',[legacyUpload.id])),'legacy settlement cannot delete an R2 reservation');
+    assert.equal((await system('service_role',()=>h.one('select public.jobs_vacancy_image_cleanup_finish_managed($1,$2,$3,$4,$5) result',[
+      legacyUpload.id,pending.delete_token,'supabase',bucket,legacyUpload.id,
+    ]))).result,false,'the finish receipt must match the provider');
+    assert.equal((await forgetR2()).status,200);
+    assert.equal(r2Files.has(legacyUpload.id),false);
+    assert.equal(await system('',()=>h.one('select id from jobs_private.vacancy_images where id=$1',[legacyUpload.id])),undefined);
+
+    // Roll back new upload selection while the retained R2 image remains previewable.
+    await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='supabase',bucket=$1 where singleton",[bucket]));
+    assert.equal((await (await call('preview='+second,{method:'POST',headers:{authorization:'Bearer test-staff'}})).json()).url,`${origin}/r2/${second}`);
 
     const current=await h.one('select * from public.jobs_cms_entries where id=$1',[saved.id]);
     const batch=[];
     for(let n=0;n<9;n+=1)batch.push(await (await send(current.id,file)).json());
+    assert.equal(supabaseFiles.has(batch[0].id),true);
     const items=batch.map((image,index)=>({...image,alt_en:'Room',alt_vi:'Phòng',cover:index===0}));
     await assert.rejects(()=>h.one('select * from public.jobs_cms_save($1,$2)',[
       {...current,data:{...current.data,vacancy_images:items}},current.version,

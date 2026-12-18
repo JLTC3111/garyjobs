@@ -1,5 +1,7 @@
 {
   "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.118.0",
+    "aws4fetch": "npm:aws4fetch@1.0.20",
     "imagescript": "npm:imagescript@3.20.5"
   }
 }

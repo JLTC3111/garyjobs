@@ -186,10 +186,21 @@ test('Jobs staff visibility, direct requests and media management respect the ex
    const image=(await h.one("select public.jobs_vacancy_image_reserve($1,'image/png',100,10,10) id",[vacancy])).id;
    await h.operator();
    await q("update jobs_private.vacancy_images set state='ready' where id=$1",[image]);
+   await h.db.exec(await sql('20261217062539_jobs_vacancy_image_storage_providers.sql'));
+   assert.deepEqual(await h.one('select storage_provider,storage_bucket,state from jobs_private.vacancy_images where id=$1',[image]),{
+    storage_provider:'supabase',storage_bucket:'jobs-vacancy-images',state:'ready',
+   });
+   await q("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket='jobs-vacancy-images-r2'");
+   await h.as(ids.editor);
+   const r2Image=(await h.one("select public.jobs_vacancy_image_reserve_managed($1,'image/png',100,10,10) asset",[vacancy])).asset.id;
+   await h.operator();
+   await q("update jobs_private.vacancy_images set state='ready' where id=$1",[r2Image]);
    for(const actor of [...people,blockedOwner]){
     await h.as(actor.id);
     await expectError(q('select public.jobs_vacancy_image_forget($1)',[image]),'42501');
+    await expectError(q('select public.jobs_vacancy_image_forget_managed($1)',[r2Image]),'42501');
     await expectError(q('select * from public.jobs_vacancy_image_cleanup_claim()'),'42501');
+    await expectError(q('select * from public.jobs_vacancy_image_cleanup_claim_managed()'),'42501');
     assert.deepEqual(await rows('select id from public.jobs_cms_media'),[]);
     assert.deepEqual(await rows("select name from storage.objects where bucket_id='jobs-media'"),[]);
     await expectError(q("insert into storage.objects(bucket_id,name) values('jobs-media',$1)",[actor.id+'/disallowed.png']),'42501');
@@ -197,10 +208,13 @@ test('Jobs staff visibility, direct requests and media management respect the ex
    await h.as(null);
    assert.deepEqual(await rows("select name from storage.objects where bucket_id='jobs-media'"),[]);
    await expectError(q('select public.jobs_vacancy_image_forget($1)',[image]),'42501');
+   await expectError(q('select public.jobs_vacancy_image_forget_managed($1)',[r2Image]),'42501');
    await h.as(owner.id);
    assert.deepEqual(await rows("select name from storage.objects where bucket_id='jobs-media'"),[{name:path}]);
    assert.equal((await rows('select id from public.jobs_cms_media')).length,1);
    assert.equal((await h.one('select public.jobs_vacancy_image_forget($1) id',[image])).id,image);
+   const claim=(await h.one('select public.jobs_vacancy_image_forget_managed($1) asset',[r2Image])).asset;
+   assert.equal(claim.id,r2Image);assert.equal(claim.provider,'r2');assert.equal(claim.bucket,'jobs-vacancy-images-r2');assert.ok(claim.claim_token);
   }
  }finally{await h.db.close();}
 });

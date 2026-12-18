@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {inspectImage, maxImageBytes, storedVacancyImage} from '../supabase/functions/jobs-vacancy-image/image.mjs';
 import {vacancyImageHandler} from '../supabase/functions/jobs-vacancy-image/handler.mjs';
-import {uploadVacancyImage} from '../dist/jobs-vacancy-image.js';
+import {StorageOperationError} from '../supabase/functions/_shared/storage/index.mjs';
+import {previewVacancyImage,uploadVacancyImage} from '../dist/jobs-vacancy-image.js';
 
 test('browser upload uses verified image bytes and stops if the account changes during optimization',async t=>{
  const png=await readFile(new URL('../dist/assets/favicon-32.png',import.meta.url));
@@ -32,6 +33,29 @@ test('browser upload uses verified image bytes and stops if the account changes 
  db.auth.getSession=async()=>session(++reads===1?'editor':'another-user');
  await assert.rejects(uploadVacancyImage(db,vacancy,mislabeled,()=>{}),/jobs.vacancy_image_forbidden/);
  assert.equal(requests.length,1);
+});
+
+test('browser preview requests an authenticated provider-aware grant and rejects a changed account or invalid origin',async t=>{
+ const id='11000000-0000-4000-8000-000000000001';
+ const signed=`https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/jobs-vacancy-images-r2/${id}?X-Amz-Signature=fixture`;
+ const original=globalThis.fetch;
+ t.after(()=>{globalThis.fetch=original;});
+ const session=user=>({data:{session:{access_token:'fixture-'+user,user:{id:user}}}});
+ const db={auth:{getSession:async()=>session('editor')}};
+ let result=signed;
+ globalThis.fetch=async(url,options)=>{
+  assert.match(url,new RegExp(`\\?preview=${id}$`));
+  assert.equal(options.method,'POST');
+  assert.equal(options.headers.authorization,'Bearer fixture-editor');
+  return Response.json({url:result});
+ };
+ assert.equal(await previewVacancyImage(db,id),signed);
+ result=`https://other.example/${id}?X-Amz-Signature=fixture`;
+ await assert.rejects(()=>previewVacancyImage(db,id),/preview_failed/);
+ result=signed;
+ let reads=0;
+ db.auth.getSession=async()=>session(++reads===1?'editor':'different-user');
+ await assert.rejects(()=>previewVacancyImage(db,id),/forbidden/);
 });
 
 test('server distinguishes supported image bytes, rejects truncation, mismatch and oversized dimensions',async()=>{
@@ -73,7 +97,7 @@ test('unverified or invalid uploads cannot reach managed Storage',async()=>{
  assert.equal((await send(png,headers)).status,403);
  assert.equal(requests.length,5);
  const reservation=requests.at(-1);
- assert.match(reservation.url,/\/rpc\/jobs_vacancy_image_reserve$/);
+ assert.match(reservation.url,/\/rpc\/jobs_vacancy_image_reserve_managed$/);
  assert.equal(reservation.options.headers.authorization,headers.authorization);
  const reserved=JSON.parse(reservation.options.body);
  assert.equal(reserved.p_mime,'image/webp');
@@ -104,6 +128,35 @@ test('png uploads become same-size webp, webp stays unchanged, and an oversized 
  assert.deepEqual(requests,['https://supabase.example.test/rest/v1/rpc/jobs_capabilities']);
 });
 
+test('uncertain R2 upload is finalized only after reconciling the exact reserved bytes',async()=>{
+ const api='https://supabase.example.test',id='11000000-0000-4000-8000-000000000001';
+ const ref={provider:'r2',bucket:'jobs-vacancy-images-r2',key:id};
+ const bytes=new Uint8Array([1,2,3]);
+ let actual=bytes;
+ const finalized=[];
+ const handler=vacancyImageHandler({
+  url:api,publishableKey:'publishable',serviceKey:'server',cleanupKey:'disabled-test',
+  prepareImage:async()=>({type:'image/webp',bytes,width:32,height:32}),
+  storage:{
+   async upload(target,body){assert.deepEqual(target,ref);assert.deepEqual(body,bytes);throw new StorageOperationError('provider_error');},
+   async stat(target){assert.deepEqual(target,ref);return {ref,sizeBytes:3,contentType:'image/webp',id:null,version:null,etag:'opaque'};},
+   async download(target){assert.deepEqual(target,ref);return new Response(actual).body;},
+  },
+  async fetcher(url,options){
+   if(url.endsWith('/jobs_capabilities'))return Response.json({edit:true});
+   if(url.endsWith('/jobs_vacancy_image_reserve_managed'))return Response.json({id,...ref,mime_type:'image/webp',size_bytes:3,object_id:null,version:null,etag:null});
+   if(url.endsWith('/jobs_vacancy_image_ready_managed')){finalized.push(JSON.parse(options.body));return Response.json(true);}
+   throw Error('Unexpected RPC');
+  },
+ });
+ const send=()=>handler(new Request(api+'/?vacancy='+id,{method:'POST',body:bytes,headers:{authorization:'Bearer editor','content-type':'image/webp'}}));
+ assert.equal((await send()).status,201);
+ assert.deepEqual(finalized,[{p_image_id:id,p_provider:'r2',p_bucket:ref.bucket,p_key:id,p_mime:'image/webp',p_bytes:3,p_object_id:null,p_version:null,p_etag:'opaque'}]);
+ actual=new Uint8Array([1,2,4]);
+ assert.equal((await send()).status,502);
+ assert.equal(finalized.length,1);
+});
+
 test('unauthorized or in-use forget does not delete storage',async()=>{
  const api='https://supabase.example.test', id='11000000-0000-4000-8000-000000000001';
  const requests=[];
@@ -111,7 +164,7 @@ test('unauthorized or in-use forget does not delete storage',async()=>{
   url:api,publishableKey:'publishable',serviceKey:'server',cleanupKey:'disabled-test',
   fetcher:async(url,options)=>{
    requests.push({url,options});
-   if(url.endsWith('/jobs_vacancy_image_forget')&&options.headers.authorization==='Bearer site-owner')
+   if(url.endsWith('/jobs_vacancy_image_forget_managed')&&options.headers.authorization==='Bearer site-owner')
     return Response.json({message:'jobs.vacancy_image_in_use',code:'23514'},{status:400});
    return Response.json({}, {status:403});
   },
@@ -125,51 +178,57 @@ test('unauthorized or in-use forget does not delete storage',async()=>{
  assert.equal(inUse.status,409);
  assert.equal((await inUse.json()).code,'in_use');
  assert.equal(requests.length,2);
- assert.match(requests[0].url,/\/jobs_vacancy_image_forget$/);
+ assert.match(requests[0].url,/\/jobs_vacancy_image_forget_managed$/);
  assert.equal(requests[0].options.headers.authorization,'Bearer staff');
  assert.equal(requests[1].options.headers.authorization,'Bearer site-owner');
  assert.equal(requests.some(request=>request.options.method==='DELETE'),false);
 });
 
-test('forget removes the stored file only after confirming it is gone',async()=>{
+test('forget settles the exact provider only after confirming absence, and preserves retryable claims',async()=>{
  const api='https://supabase.example.test', id='11000000-0000-4000-8000-000000000001';
- const handlerFor=storage=>{
-  const requests=[];
+ const token='12000000-0000-4000-8000-000000000001';
+ const ref={provider:'r2',bucket:'jobs-vacancy-images-r2',key:id};
+ const locator={id,...ref,mime_type:'image/webp',size_bytes:3,object_id:null,version:null,etag:'opaque',claim_token:token};
+ const handlerFor=fixture=>{
+  const requests=[], operations=[];
+  let present=true;
   const handler=vacancyImageHandler({
    url:api,publishableKey:'publishable',serviceKey:'server',cleanupKey:'disabled-test',
+   storage:{
+    async stat(actual){
+     assert.deepEqual(actual,ref);operations.push('stat');
+     if(!present)throw new StorageOperationError('not_found');
+     return {ref,sizeBytes:3,contentType:'image/webp',id:null,version:null,etag:fixture.etag||'opaque'};
+    },
+    async remove(actual){assert.deepEqual(actual,ref);operations.push('remove');present=fixture.presentAfter;},
+   },
    fetcher:async(url,options)=>{
     requests.push({url,options});
-    if(url.endsWith('/jobs_vacancy_image_forget')) return Response.json(id);
-    if(options.method==='DELETE') return storage.delete();
-    if(url.includes('/object/authenticated/')) return storage.read();
-    if(url.endsWith('/jobs_vacancy_image_cleanup_finish')) return Response.json(null);
-    if(url.endsWith('/jobs_vacancy_image_forgotten')) return Response.json(storage.forgotten);
-    if(url.endsWith('/jobs_vacancy_image_release')) return Response.json(null);
+    if(url.endsWith('/jobs_vacancy_image_forget_managed')) return Response.json(locator);
+    if(url.endsWith('/jobs_vacancy_image_cleanup_finish_managed')) return Response.json(fixture.finished);
+    if(url.endsWith('/jobs_vacancy_image_cleanup_retry_managed')) return Response.json(null);
     return Response.json({}, {status:403});
    },
   });
-  return {handler,requests};
+  return {handler,requests,operations};
  };
  const send=handler=>handler(new Request(api+'/?forget='+id,{method:'POST',headers:{authorization:'Bearer staff'}}));
- const present=handlerFor({delete:()=>Response.json([]),read:()=>Response.json({}),forgotten:false});
+ const present=handlerFor({presentAfter:true,finished:false});
  assert.equal((await send(present.handler)).status,502);
- assert.equal(present.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_release')),true);
- assert.equal(present.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_cleanup_finish')),false);
- const unfinished=handlerFor({
-  delete:()=>Response.json([]),
-  read:()=>new Response(null,{status:404}),
-  forgotten:false,
- });
+ assert.deepEqual(present.operations,['stat','remove','stat']);
+ assert.equal(present.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_cleanup_retry_managed')),true);
+ assert.equal(present.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_cleanup_finish_managed')),false);
+ const replaced=handlerFor({etag:'different',presentAfter:true,finished:false});
+ assert.equal((await send(replaced.handler)).status,502);
+ assert.deepEqual(replaced.operations,['stat']);
+ const unfinished=handlerFor({presentAfter:false,finished:false});
  assert.equal((await send(unfinished.handler)).status,502);
- assert.equal(unfinished.requests.at(-1).url.endsWith('/jobs_vacancy_image_release'),true);
- const gone=handlerFor({
-  delete:()=>Response.json([]),
-  read:()=>Response.json({statusCode:'404',error:'not_found'},{status:400}),
-  forgotten:true,
- });
+ assert.equal(unfinished.requests.at(-1).url.endsWith('/jobs_vacancy_image_cleanup_retry_managed'),true);
+ const gone=handlerFor({presentAfter:false,finished:true});
  const deleted=await send(gone.handler);
  assert.equal(deleted.status,200);
  assert.deepEqual(await deleted.json(),{id});
- assert.equal(gone.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_release')),false);
- assert.equal(gone.requests.some(request=>request.options.method==='GET'),true);
+ assert.equal(gone.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_cleanup_retry_managed')),false);
+ assert.deepEqual(JSON.parse(gone.requests.at(-1).options.body),{p_image_id:id,p_claim_token:token,p_provider:ref.provider,p_bucket:ref.bucket,p_key:id});
+ assert.deepEqual(gone.operations,['stat','remove','stat']);
 });

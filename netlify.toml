@@ -1,0 +1,12 @@
+[build]
+  base = "gary-teaching-jobs"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  included_files = ["dist/index.html"]

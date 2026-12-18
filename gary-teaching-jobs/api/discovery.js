@@ -1,10 +1,9 @@
-import {readFile} from 'node:fs/promises';
 import {createClient} from '@supabase/supabase-js';
 import {createJobsPublicClient} from '../dist/jobs-public-data.js';
 import {escapeText,vacancyPath} from '../dist/jobs-public-content.js';
 import {jobsOrigin,vacancyLanguages,vacancyLanguagePath,vacancyAlternates} from '../dist/jobs-seo.js';
+import {jobsShell as shell} from '../src/jobs-html-shell.js';
 
-const shell=readFile(new URL('../dist/index.html',import.meta.url),'utf8');
 const db=createJobsPublicClient(createClient);
 
 export async function readVacancyIndex(client,includeLocales) {
