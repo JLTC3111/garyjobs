@@ -75,7 +75,7 @@ function hasIdentity(row) {
     && typeof row.full_name === 'string' && Object.hasOwn(talentStages, row.stage);
 }
 
-export function createTalentAdapter({db, unwrap, deadline, backend}) {
+export function createTalentAdapter({db, unwrap, deadline, backend, candidateMedia}) {
   let applicantRows;
   const run = (request, signal) => deadline(request.abortSignal(signal));
   const rpc = (name, params, signal) => run(db.rpc(name, params), signal);
@@ -93,7 +93,19 @@ export function createTalentAdapter({db, unwrap, deadline, backend}) {
         signal.throwIfAborted();
       }
     }
-    return records.map(row => ({...row, portrait_url: signed.get(row.portrait_path) || ''}));
+    return records.map(row => ({...row, portrait_url: signed.get(row.portrait_path) || '', legacy_portrait_url: signed.get(row.portrait_path) || ''}));
+  }
+  async function managedPortraits(records,signal) {
+    if(!candidateMedia || !records.length)return records;
+    const ids=records.map(row=>row.applicant_id||(row.source==='applicant'?row.id:null)).filter(Boolean);
+    if(!ids.length)return records;
+    try {
+      if(!await candidateMedia.enabled())return records;
+      const result=await candidateMedia.portraits([...new Set(ids)]);
+      signal.throwIfAborted();
+      const signed=new Map(result.map(row=>[row.candidate_id,row.url]));
+      return records.map(row=>({...row,legacy_portrait_url:row.portrait_url||'',portrait_url:signed.get(row.applicant_id||row.id)||row.portrait_url||''}));
+    } catch { signal.throwIfAborted();return records; }
   }
   async function legacyDirectory(signal) {
     const rows = new Map();
@@ -122,7 +134,7 @@ export function createTalentAdapter({db, unwrap, deadline, backend}) {
         if (!Array.isArray(data?.records) || !Number.isSafeInteger(data.total) || data.total < 0 || !data.records.every(hasIdentity))
           throw new Error('jobs.talent_invalid_response');
         applicantRows = undefined;
-        return {records: await portraits(data.records, signal), total: data.total, writable: true};
+        return {records: await managedPortraits(await portraits(data.records, signal),signal), total: data.total, writable: true};
       }
       const rows = await legacyDirectory(signal);
       signal.throwIfAborted();
@@ -130,7 +142,7 @@ export function createTalentAdapter({db, unwrap, deadline, backend}) {
     }
     const records = filterCandidates(applicantRows, filters, language);
     const start = page * talentPageSize;
-    return {records: records.slice(start, start + talentPageSize), total: records.length, writable: false};
+    return {records: await managedPortraits(records.slice(start, start + talentPageSize),signal), total: records.length, writable: false};
   }
   async function profile(record, {writable, signal}) {
     if (!writable) {
@@ -139,11 +151,11 @@ export function createTalentAdapter({db, unwrap, deadline, backend}) {
       ).eq('id', record.id).order('updated_at', {ascending:false, referencedTable:'jobs_applications'})
         .order('id', {referencedTable:'jobs_applications'}).limit(20, {referencedTable:'jobs_applications'}).maybeSingle(), signal));
       if (!row) throw new Error('jobs.talent_missing');
-      return applicant(row);
+      return (await managedPortraits([applicant(row)],signal))[0];
     }
     const detail = unwrap(await rpc('jobs_talent_profile', {p_id:record.id, p_source:record.source}, signal));
     if (!hasIdentity(detail) || candidateKey(detail) !== candidateKey(record)) throw new Error('jobs.talent_invalid_response');
-    return (await portraits([detail], signal))[0];
+    return (await managedPortraits(await portraits([detail],signal),signal))[0];
   }
   async function save(candidate, record, signal) {
     const result = unwrap(await rpc('jobs_talent_save', {

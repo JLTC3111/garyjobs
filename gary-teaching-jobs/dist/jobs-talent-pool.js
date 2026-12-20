@@ -1,3 +1,4 @@
+import {mountCandidateMedia} from './jobs-candidate-media.js';
 import {escapeText} from './jobs-public-content.js';
 import {isConflictResponse} from './conflict-response.js';
 import {
@@ -9,7 +10,7 @@ const emptyFilters = {query:'', stage:'', location:'', specialty:'', min_experie
 const candidateFields = ['full_name','email','phone','location','specialty','experience_years','availability','stage','internal_note'];
 const publicFields = ['public_name','specialty_en','specialty_vi','story_en','story_vi'];
 
-export function mountTalentPool(root, {adapter, language='en', canPublish=false, allowed=()=>true, notify=()=>{}, openApplication=()=>{}}) {
+export function mountTalentPool(root, {adapter, language='en', canPublish=false, allowed=()=>true, notify=()=>{}, openApplication=()=>{}, candidateMedia}) {
   const doc = root.ownerDocument, win = doc.defaultView;
   const t = (en,vi) => language === 'vi' ? vi : en;
   const label = (map,value) => Object.hasOwn(map,value) ? t(...map[value]) : t('Not recorded','Chưa ghi nhận');
@@ -30,13 +31,14 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
 
   let disposed=false, writable=false, loading=true, listError=false, records=[], total=0, page=0, view='list';
   let filters={...emptyFilters}, listRequest, profileRequest, writeRequest;
+  let mediaPage=null,mediaProfile=null;
   let profile=null, mode='profile', opener=null, draft=null, baseline='', detailLoading=false, detailError='', busy=false;
   const active = () => !disposed && allowed();
 
   root.innerHTML = `<section class="jobs-talent" aria-labelledby="talent-title">
     <header class="talent-header" data-talent-header></header>
-    <div class="talent-toolbar"><form class="talent-filters" data-talent-filters></form><div class="talent-views" data-talent-views></div></div>
-    <p class="talent-count" data-talent-count role="status" aria-atomic="true"></p>
+    <div class="talent-toolbar"><form class="talent-filters" data-talent-filters></form></div>
+    <div class="talent-results-toolbar"><p class="talent-count" data-talent-count role="status" aria-atomic="true"></p><div class="talent-views" data-talent-views></div></div>
     <div data-talent-results></div><div class="talent-pagination" data-talent-pagination></div>
     <dialog class="talent-dialog" aria-labelledby="talent-profile-title"><div data-talent-dialog-body></div></dialog>
   </section>`;
@@ -69,7 +71,7 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
         {1:['1 year','1 năm'],3:['3 years','3 năm'],5:['5 years','5 năm'],10:['10 years','10 năm']},values.min_experience,all
       )}</select></label>
       <label>${t('Availability','Khả năng nhận việc')}<select name="availability">${selectOptions(talentAvailability,values.availability,all)}</select></label>
-      <div class="talent-filter-actions"><button type="submit">${t('Apply filters','Áp dụng bộ lọc')}</button>${action('clear',t('Clear filters','Xóa bộ lọc'))}</div>`;
+      <div class="talent-filter-actions"><button type="submit" class="primary">${t('Apply filters','Áp dụng bộ lọc')}</button>${action('clear',t('Clear filters','Xóa bộ lọc'))}</div>`;
   }
 
   function renderViews() {
@@ -205,6 +207,8 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
   }
 
   function renderDialog(focus=false) {
+    const retainedMedia=mode==='profile'&&mediaProfile===profile?$('[data-talent-media]'):null;
+    if(!retainedMedia){mediaPage?.destroy();mediaPage=null;mediaProfile=null;}
     const title = mode==='candidate' ? profile ? t('Edit candidate','Sửa ứng viên') : t('Add candidate','Thêm ứng viên')
       : mode==='showcase' ? t('Edit story draft','Sửa bản nháp câu chuyện') : profile?.full_name || t('Candidate profile','Hồ sơ ứng viên');
     const body = $('[data-talent-dialog-body]');
@@ -216,10 +220,38 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
         ${details([[t('Email','Email'),textOrMissing(profile.email)],[t('Phone','Điện thoại'),textOrMissing(profile.phone)],...stats(profile)])}
         ${profile.internal_note?`<section class="talent-private-note"><h3>${t('Private recruiter note','Ghi chú riêng của tuyển dụng')}</h3><p>${e(profile.internal_note)}</p></section>`:''}
         ${writable ? action('edit',t('Edit candidate','Sửa ứng viên')) : ''}
+        ${candidateMedia&&(profile.source==='applicant'||profile.applicant_id)?'<div data-talent-media></div>':''}
         ${applications(profile)}${showcase(profile)}`;
     body.innerHTML = `<header class="talent-dialog-header"><h2 id="talent-profile-title" tabindex="-1">${e(title)}</h2>
       ${action('close',t('Close','Đóng'),busy?'disabled':'')}</header>
       ${detailError?`<p class="jobs-alert error" role="alert">${e(detailError)}</p>`:''}${content}`;
+    const mediaHost=body.querySelector('[data-talent-media]');
+    if(mediaHost && retainedMedia && mediaPage) {
+      mediaHost.replaceWith(retainedMedia);mediaPage.setLanguage(language);
+    } else if(mediaHost && profile){
+      const current=profile;mediaProfile=current;
+      mediaPage=mountCandidateMedia(mediaHost,{adapter:candidateMedia,candidateId:current.applicant_id||current.id,language,allowed:()=>active()&&dialog.contains(mediaHost)&&profile===current,notify,showPortrait:false,
+        onChange:data=>{
+          const photo=data.portrait_url||current.legacy_portrait_url||'';
+          const imageHost=body.querySelector('.talent-profile-head .talent-portrait');
+          if(imageHost){
+            const image=imageHost.querySelector('img');
+            if(image)image.remove();
+            if(photo){const img=doc.createElement('img');img.src=photo;img.alt='';img.referrerPolicy='no-referrer';imageHost.append(img);}
+          }
+          if(current.portrait_url!==photo){
+            current.portrait_url=photo;
+            records=records.map(row=>candidateKey(row)===candidateKey(current)?{...row,portrait_url:photo}:row);
+            // Update the visible card/row without replacing its focusable opener.
+            const trigger=[...root.querySelectorAll('[data-talent-action=open]')].find(node=>node.dataset.talentId===candidateKey(current));
+            const thumbnail=trigger?.closest('tr,.talent-card')?.querySelector('.talent-portrait');
+            if(thumbnail){
+              thumbnail.querySelector('img')?.remove();
+              if(photo){const img=doc.createElement('img');img.src=photo;img.alt='';img.referrerPolicy='no-referrer';thumbnail.append(img);}
+            }
+          }
+        }});
+    }
     if(busy) for(const button of body.querySelectorAll('button')) button.disabled=true;
     if(focus) $('#talent-profile-title')?.focus({preventScroll:true});
     else if(restoreClose) body.querySelector('[data-talent-action="close"]').focus({preventScroll:true});
@@ -235,12 +267,13 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
   }
 
   function dismissAllowed() {
-    return !busy && (!draft || JSON.stringify(draft)===baseline
+    return !busy && (mediaPage?.canLeave()??true) && (!draft || JSON.stringify(draft)===baseline
       || win.confirm(t('Discard unsaved edits?','Bỏ các thay đổi chưa lưu?')));
   }
 
   function resetDialog(restoreFocus=true) {
     profileRequest?.abort();
+    mediaPage?.destroy();mediaPage=null;mediaProfile=null;
     dialog.close();
     profile=null; draft=null; detailError=''; detailLoading=false;
     $('[data-talent-dialog-body]').replaceChildren();
@@ -315,7 +348,7 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
   }
 
   function changeVisibility(publish) {
-    if(busy || !writable || !canPublish || profile?.source!=='talent' ||
+    if(busy || !(mediaPage?.canLeave()??true) || !writable || !canPublish || profile?.source!=='talent' ||
         (publish ? !showcaseReady(profile.showcase) : profile.showcase?.status!=='published')) return;
     if(!win.confirm(publish ? t('Approve and publish this teacher profile and story?','Duyệt và đăng hồ sơ cùng câu chuyện của giáo viên này?')
       : t('Remove this teacher profile from the public showcase?','Gỡ hồ sơ giáo viên này khỏi trang công khai?'))) return;
@@ -343,14 +376,14 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
       if(record) void openProfile(record,target);
     }
     if(key==='new' && writable){opener=target;profile=null;startEditor('candidate');dialog.showModal();$('#talent-profile-title').focus({preventScroll:true});}
-    if(key==='edit' && writable && profile) startEditor('candidate');
-    if(key==='draft' && writable && canPublish && profile?.source==='talent' && profile.showcase?.status!=='published') startEditor('showcase');
+    if(key==='edit' && writable && profile && (mediaPage?.canLeave()??true)) startEditor('candidate');
+    if(key==='draft' && (mediaPage?.canLeave()??true) && writable && canPublish && profile?.source==='talent' && profile.showcase?.status!=='published') startEditor('showcase');
     if(key==='close' && dismissAllowed()) resetDialog();
     if(key==='cancel' && dismissAllowed()){
       if(profile){mode='profile';draft=null;detailError='';renderDialog(true);}else resetDialog();
     }
     if(key==='publish' || key==='unpublish') void changeVisibility(key==='publish');
-    if(key==='application' && profile?.applications?.some(item=>item.id===target.dataset.applicationId)){
+    if(key==='application' && (mediaPage?.canLeave()??true) && profile?.applications?.some(item=>item.id===target.dataset.applicationId)){
       openApplication(target.dataset.applicationId);
     }
   }

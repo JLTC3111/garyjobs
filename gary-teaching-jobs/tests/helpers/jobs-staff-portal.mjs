@@ -1,3 +1,4 @@
+import {createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia} from '../../dist/jobs-candidate-media.js';
 import { confirmAction } from './hold-to-confirm.mjs';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
@@ -19,6 +20,7 @@ export async function staffPortal({caps={read:true,edit:true,publish:true,media:
  url.search=new URLSearchParams({access,view,...(collection?{collection}:{})});
  const dom=new JSDOM(await readFile(new URL('../../dist/portal.html',import.meta.url),'utf8'),{url:url.href,runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window,doc=w.document;
   bindFeedbackDom(dom.window);
+ Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia});
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
  w.createVacancyOrderWorkspace=(host,{readOnly,language})=>{

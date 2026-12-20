@@ -139,3 +139,45 @@
 .talent-edit-fields label:has(textarea) { grid-column: 1/-1; }
 .talent-dialog .talent-actions { margin-top: .75rem; }
 .jobs-talent :focus-visible { outline: 2px solid var(--jobs-portal-action); outline-offset: 2px; }
+
+.talent-toolbar {
+  padding: 1rem;
+  border: 1px solid var(--jobs-portal-line);
+  border-radius: .85rem;
+  background: var(--jobs-portal-surface);
+}
+.talent-filters { grid-template-columns: repeat(3,minmax(0,1fr)); gap: .8rem 1rem; }
+.jobs-workspace .talent-filters label { margin: 0; }
+.talent-filters :is(select,input) { min-height: 44px; }
+.talent-filter-actions { grid-column: 1/-1; justify-content: flex-end; padding-top: .15rem; }
+.talent-results-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; margin: 1rem 0 .65rem; }
+.talent-results-toolbar :is(.talent-count,.talent-views) { margin: 0; }
+.talent-dialog { width: min(48rem,calc(100% - 1.5rem)); }
+.talent-dialog-header { align-items: center; padding-bottom: .8rem; border-bottom: 1px solid var(--jobs-portal-line); }
+.talent-dialog-header button { flex: none; }
+.talent-profile-head { padding: .85rem; border-radius: .75rem; background: var(--jobs-portal-soft); }
+.talent-profile-head p { margin: .35rem 0 0; }
+.talent-dialog .talent-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
+.talent-dialog .talent-facts div { display: grid; grid-template-columns: minmax(0,1fr); gap: .2rem; border: 1px solid var(--jobs-portal-line); border-radius: .6rem; padding: .65rem .8rem; }
+.talent-dialog .talent-facts dd { text-align: start; font-weight: 550; }
+.talent-linked ul { display: grid; gap: .55rem; }
+.talent-linked li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .65rem 1rem; padding: .75rem; border: 1px solid var(--jobs-portal-line); border-radius: .65rem; overflow-wrap: anywhere; }
+.talent-linked li button { justify-self: end; }
+@media (max-width: 950px) { .talent-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 550px) {
+  .talent-filters, .talent-dialog .talent-facts, .talent-linked li { grid-template-columns: minmax(0,1fr); }
+  .talent-filter-actions > button { flex: 1; }
+  .talent-linked li button { justify-self: stretch; }
+}
+
+.jobs-candidate-media { border: 1px solid var(--jobs-portal-line); border-radius: .75rem; padding: 1rem; margin-block: .8rem; background: var(--jobs-portal-surface); }
+.jobs-candidate-media-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.jobs-candidate-media-heading h3 { margin: 0; }
+.jobs-candidate-media-portrait { width: 5.25rem; height: 5.25rem; object-fit: cover; border-radius: .65rem; margin-top: .75rem; }
+.jobs-candidate-media-list { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.jobs-candidate-media-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .65rem; border: 1px solid var(--jobs-portal-line); border-radius: .55rem; overflow-wrap: anywhere; }
+.jobs-candidate-media-list small { display: block; color: var(--jobs-portal-muted); }
+.jobs-candidate-media form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap: .5rem .8rem; align-items: end; }
+.jobs-candidate-media form label { margin: 0; }
+.jobs-candidate-media form button { grid-column: 1/-1; justify-self: end; }
+@media (max-width:550px) { .jobs-candidate-media form { grid-template-columns: minmax(0,1fr); } .jobs-candidate-media form button { justify-self: stretch; } }

@@ -7,3 +7,6 @@ verify_jwt = false
 
 [functions.jobs-profile-avatar]
 verify_jwt = false # The handler verifies the user with Auth before reserving an upload.
+
+[functions.jobs-candidate-media]
+verify_jwt = true

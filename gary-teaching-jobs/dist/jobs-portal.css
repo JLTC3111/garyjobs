@@ -88,3 +88,37 @@
 .jobs-storage-file{display:grid;flex:1 1 15rem;min-width:0;gap:.2rem;overflow-wrap:anywhere}
 .jobs-storage-status{justify-self:start;font-size:.8rem;font-weight:600;color:var(--jobs-portal-action)}
 @media(max-width:600px){.jobs-storage-actions button{min-height:44px}.jobs-storage-file{flex-basis:100%}}
+
+/* Keep native and custom select controls clear of their trailing indicators. */
+.jobs-workspace select { padding-inline-end: 2.25rem; }
+.jobs-password-control { margin: .8rem 0; }
+.jobs-workspace .jobs-password-control label { margin: 0 0 .4rem; }
+.jobs-password-field { position: relative; }
+.jobs-workspace .jobs-password-field input { padding-inline-end: 3.25rem; }
+.jobs-password-field input::-ms-reveal,
+.jobs-password-field input::-ms-clear { display: none; }
+.jobs-workspace .jobs-password-toggle {
+  position: absolute; inset-inline-end: .25rem; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 2.75rem; min-height: 2.5rem;
+  padding: 0; border: 0; background: transparent; color: var(--jobs-portal-muted);
+}
+.jobs-password-toggle svg { width: 1.25rem; height: 1.25rem; }
+.jobs-password-toggle[aria-pressed=false] .jobs-password-slash { display: none; }
+.jobs-password-toggle[aria-pressed=true] { color: var(--jobs-portal-action); }
+.jobs-workspace select:not([multiple]):not([size]):not(.jobs-staff-filters select):not(.vacancy-preferences select) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23405567' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right .7rem center;
+  background-size: .8rem;
+  background-repeat: no-repeat;
+}
+html[data-jobs-theme="dark"] .jobs-workspace select:not([multiple]):not([size]):not(.jobs-staff-filters select):not(.vacancy-preferences select) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d7dee8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+@media (forced-colors:active) {
+  html .jobs-workspace select:not([multiple]):not([size]):not(.jobs-staff-filters select):not(.vacancy-preferences select),
+  html[data-jobs-theme="dark"] .jobs-workspace select:not([multiple]):not([size]):not(.jobs-staff-filters select):not(.vacancy-preferences select) {
+    appearance: auto; background-image: none;
+  }
+}

@@ -1,3 +1,4 @@
+import {createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia} from '../dist/jobs-candidate-media.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -12,6 +13,7 @@ const settle=()=>new Promise(r=>setTimeout(r,15));
 async function portal({caps={},view='mine',canLeave=()=>true,listApplications,stats={}}={}){
  const dom=new JSDOM(await readFile(new URL('../dist/portal.html',import.meta.url),'utf8'),{url:'https://jobs.garyhome.vn/portal.html?view='+view,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
   bindFeedbackDom(dom.window);
+ Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia});
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
 

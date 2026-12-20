@@ -1,3 +1,5 @@
+import {mountJobsProfileAvatar} from '../dist/jobs-profile-avatar.js';
+import {createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia} from '../dist/jobs-candidate-media.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,6 +107,7 @@ function assertMonochrome(doc, loader) {
 function bootPortal(options = {}) {
   const dom = new JSDOM(portalHtml, {url: options.url || 'https://jobs.garyhome.vn/portal.html?view=mine', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole});
   const w = dom.window;
+  Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia,mountJobsProfileAvatar});
   if (options.language) w.localStorage.setItem('gary-language', JSON.stringify(options.language));
   installLattice(dom);
   bindFeedbackDom(w);

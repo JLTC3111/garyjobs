@@ -1,3 +1,4 @@
+import {createCandidateMediaAdapter} from './jobs-candidate-media.js';
 import {createClient} from './vendor/supabase.js';
 import {jobsConfig} from './jobs-config.js';
 import {createJobsPublicClient} from './jobs-public-data.js';
@@ -109,7 +110,12 @@ export function createCmsAdapter(){return {
 };}
 export function validateCv(file){return validateCvFile(file);}
 export async function uploadCv(application,file){
- try{return await attachCv(db,application.id,file);}
+ try{
+  validateCvFile(file);
+  const candidateMedia=createCandidateMediaAdapter(db);
+  if(await candidateMedia.enabled())return await candidateMedia.upload({applicationId:application.id,kind:'cv',file});
+  return await attachCv(db,application.id,file);
+ }
  catch(error){return unwrap({error});}
 }
 export async function submitApplication({vacancyId=null,profile,message,requestId}){return unwrap(await db.rpc('jobs_submit_application',{p_vacancy_id:vacancyId,p_profile:profile,p_message:message,p_client_request_id:requestId}));}

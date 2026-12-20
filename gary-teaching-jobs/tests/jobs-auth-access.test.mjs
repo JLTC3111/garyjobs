@@ -1,3 +1,4 @@
+import {createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia} from '../dist/jobs-candidate-media.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -18,6 +19,7 @@ async function portal({access,view,user=candidate,caps={},getUser,getCapabilitie
   bindFeedbackDom(dom.window);
 
  const w=dom.window,calls={cms:0,destroy:0,applications:0,applicationOptions:[],rpc:[],users:0,signIns:[],registrations:[]};
+ Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia});
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
  w.createVacancyOrderWorkspace=(host,{readOnly})=>{
@@ -371,4 +373,24 @@ test('access denial followed by focus cannot lose the forced refresh',async()=>{
 test('refocus clears Jobs private data when Auth reports a missing session',async()=>{
  const h=await portal({access:'staff',caps:{read:true,role:'editor'},getUser:n=>n===1?{data:{user:candidate}}:{error:{name:'AuthSessionMissingError',status:400}}});
  try{await h.settle();h.w.dispatchEvent(new h.w.Event('focus'));await h.settle();assert.equal(h.calls.destroy,1);assert.equal(h.w.document.querySelector('[data-private-content]'),null);assert.equal(h.w.document.querySelector('#portal-account').hidden,true);assert.equal(h.w.document.querySelector('#sign-out'),null);}finally{h.dom.window.close();}
+});
+
+test('password visibility uses one accessible control and preserves the typed password',async()=>{
+ const h=await portal({access:'candidate',user:null});
+ try{
+  await h.settle();
+  const doc=h.w.document,password=doc.querySelector('[name=password]'),toggle=doc.querySelector('[data-action=password-visibility]');
+  password.value='fixture-password';
+  assert.equal(toggle.type,'button');
+  assert.equal(toggle.getAttribute('aria-controls'),password.id);
+  toggle.click();
+  assert.equal(password.type,'text');
+  assert.equal(toggle.getAttribute('aria-pressed'),'true');
+  assert.equal(password.value,'fixture-password');
+  toggle.click();
+  assert.equal(password.type,'password');
+  assert.equal(toggle.getAttribute('aria-pressed'),'false');
+  assert.equal(password.value,'fixture-password');
+  assert.equal(h.calls.signIns.length,0);
+ }finally{h.dom.window.close();}
 });
