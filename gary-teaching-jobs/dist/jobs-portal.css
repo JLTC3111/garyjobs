@@ -71,3 +71,20 @@
   .jobs-vacancy-image-editor :is(.jobs-vacancy-image-toolbar,.jobs-vacancy-image-cropbar) button,
   .gary-cms :is(.jobs-vacancy-image-toolbar,.jobs-vacancy-image-cropbar) button { min-height:44px; }
 }
+
+.jobs-storage-panel{margin-block:0 1rem;padding:1rem;border:1px solid var(--jobs-control-line);border-radius:12px;background:var(--jobs-portal-surface)}
+.jobs-storage-panel>summary{cursor:pointer;font-weight:700;padding:.35rem 0;overflow-wrap:anywhere}
+.jobs-storage-panel>summary:focus-visible{outline:2px solid var(--jobs-portal-action);outline-offset:3px}
+.jobs-storage-body{display:grid;gap:.85rem;padding-block-start:.75rem;min-width:0}
+.jobs-storage-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.75rem}
+.jobs-storage-stat{display:grid;gap:.3rem;padding:.75rem;border:1px solid var(--jobs-control-line);border-radius:8px;overflow-wrap:anywhere}
+.jobs-storage-stat h4,.jobs-storage-stat p{margin:0}
+.jobs-storage-actions,.jobs-storage-search{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.jobs-storage-actions button,.jobs-storage-search button{min-height:44px;padding:.5rem .8rem;border-radius:8px;font-size:.875rem}
+.jobs-storage-tabs{padding-block-end:.6rem;border-bottom:1px solid var(--jobs-control-line)}
+.jobs-storage-search input{flex:1 1 14rem;min-width:0}
+.jobs-storage-list{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.jobs-storage-list li{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.65rem;padding:.75rem;border-bottom:1px solid var(--jobs-control-line)}
+.jobs-storage-file{display:grid;flex:1 1 15rem;min-width:0;gap:.2rem;overflow-wrap:anywhere}
+.jobs-storage-status{justify-self:start;font-size:.8rem;font-weight:600;color:var(--jobs-portal-action)}
+@media(max-width:600px){.jobs-storage-actions button{min-height:44px}.jobs-storage-file{flex-basis:100%}}

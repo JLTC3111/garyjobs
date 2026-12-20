@@ -152,6 +152,8 @@ const messages = {
   draft_required: ['Save the vacancy as a draft before uploading an image.', 'Lưu bản nháp tin tuyển dụng trước khi tải ảnh lên.'],
   upload_limit: ['The image upload limit was reached. Try again later.', 'Đã đạt giới hạn tải ảnh lên. Vui lòng thử lại sau.'],
   upload_failed: ['The image could not be uploaded. Try again.', 'Không thể tải ảnh lên. Vui lòng thử lại.'],
+  upload_conflict: ['This upload was changed or retired. Choose the file again.', 'Tệp tải lên đã thay đổi hoặc bị xóa. Vui lòng chọn lại tệp.'],
+  storage_unavailable: ['The vacancy image bucket is unavailable. Check its configuration and retry.', 'Kho ảnh tin tuyển dụng chưa khả dụng. Hãy kiểm tra cấu hình và thử lại.'],
   crop_failed: ['This image could not be cropped. Try the original image.', 'Không thể cắt ảnh này. Hãy thử dùng ảnh gốc.'],
   forbidden: ['Your Jobs permissions do not allow this image action.', 'Quyền Jobs của bạn không cho phép thao tác này với ảnh.'],
   in_use: ['Publish the removal before deleting this photo permanently.', 'Hãy xuất bản việc xóa ảnh trước khi xóa vĩnh viễn.'],
@@ -164,33 +166,52 @@ export function vacancyImageErrorText(error, language) {
   return imageOptimizationErrorText(error,language) || (message ? messages[message[1]]?.[language === 'vi' ? 1 : 0] || '' : '');
 }
 
+const uploadAttempts=new WeakMap();
+
 export async function uploadVacancyImage(db, vacancyId, file, onProgress) {
   const start = (await db.auth.getSession()).data.session;
   if (!start?.access_token) throw imageError('forbidden');
   const type = types.includes(file.type) ? file.type : mimeByExtension[file.name?.split('.').pop().toLowerCase()];
   if (!type) throw imageError('invalid');
   if (file.size < 1 || file.size > maxBytes) throw imageError('file_size');
-  const photo = await optimizeImage(file,editorialPhoto,{inputMax:maxBytes,types,stillOnly:true});
-  const session = (await db.auth.getSession()).data.session;
-  if (!session?.access_token || session.user?.id !== start.user?.id) throw imageError('forbidden');
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${endpoint}?vacancy=${encodeURIComponent(vacancyId)}`);
-    xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
-    xhr.setRequestHeader('apikey', jobsConfig.publishableKey);
-    xhr.setRequestHeader('Content-Type', photo.contentType);
-    xhr.responseType = 'json';
-    xhr.timeout = 60000;
-    xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
-    xhr.onerror = xhr.ontimeout = () => reject(imageError('upload_failed'));
-    xhr.onload = () => {
-      if (xhr.status === 201) { resolve(xhr.response); return; }
-      if ([401,403].includes(xhr.status)) globalThis.dispatchEvent?.(new Event('jobs:access-denied'));
-      const code = xhr.response?.code;
-      reject(imageError(code === 'invalid_file' ? 'invalid' : messages[code] ? code : 'upload_failed'));
-    };
-    xhr.send(photo.body);
-  });
+  let attempt=uploadAttempts.get(file);
+  if(!attempt||attempt.vacancyId!==vacancyId||attempt.actor!==start.user?.id){
+    const photo=await optimizeImage(file,editorialPhoto,{inputMax:maxBytes,types,stillOnly:true});
+    attempt={id:crypto.randomUUID(),vacancyId,actor:start.user?.id,photo};
+    uploadAttempts.set(file,attempt);
+  }
+  async function send(){
+    const session = (await db.auth.getSession()).data.session;
+    if (!session?.access_token || session.user?.id !== start.user?.id) throw imageError('forbidden');
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${endpoint}?vacancy=${encodeURIComponent(vacancyId)}`);
+      xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
+      xhr.setRequestHeader('apikey', jobsConfig.publishableKey);
+      xhr.setRequestHeader('Content-Type', attempt.photo.contentType);
+      xhr.setRequestHeader('X-Jobs-Upload-Id',attempt.id);
+      xhr.responseType = 'json';
+      xhr.timeout = 60000;
+      xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
+      xhr.onerror = xhr.ontimeout = () => reject(Object.assign(imageError('upload_failed'),{retryable:true}));
+      xhr.onload = () => {
+        if (xhr.status === 201) { resolve(xhr.response); return; }
+        if ([401,403].includes(xhr.status)) globalThis.dispatchEvent?.(new Event('jobs:access-denied'));
+        const code = xhr.response?.code;
+        const issue=imageError(code === 'invalid_file' ? 'invalid' : messages[code] ? code : 'upload_failed');
+        reject(Object.assign(issue,{retryable:[502,503,504].includes(xhr.status)&&code!=='storage_unavailable'}));
+      };
+      xhr.send(attempt.photo.body);
+    });
+  }
+  let result;
+  try{result=await send();}
+  catch(issue){
+    if(!issue.retryable){if(issue.message==='jobs.vacancy_image_upload_conflict')uploadAttempts.delete(file);throw issue;}
+    result=await send();
+  }
+  uploadAttempts.delete(file);
+  return result;
 }
 
 export async function previewVacancyImage(db, imageId) {

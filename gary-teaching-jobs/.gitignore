@@ -3,3 +3,4 @@ node_modules/
 .vercel/
 .sites-runtime/
 *.tar.gz
+.env.jobs-stage.local

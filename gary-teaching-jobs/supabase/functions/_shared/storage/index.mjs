@@ -88,6 +88,13 @@ export function createStorage({adapters, buckets}) {
       }
       return dispatch(origin, 'copy', target);
     },
+    list(bucket, options = {}) {
+      const ref=storageRef('r2',bucket,'validation');
+      if (!policies.has(`r2/${ref.bucket}`)) throw new StorageOperationError('forbidden');
+      const adapter=configuredAdapters.r2;
+      if (!adapter||typeof adapter.list!=='function') throw new StorageOperationError('unsupported_operation');
+      return adapter.list(ref.bucket,options);
+    },
     remove: ref => dispatch(ref, 'remove'),
   });
 }

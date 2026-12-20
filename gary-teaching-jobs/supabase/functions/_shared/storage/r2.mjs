@@ -125,7 +125,7 @@ export function createR2Adapter({accountId, signer, fetcher = fetch, publicOrigi
       const size = body instanceof Blob ? body.size : body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body.byteLength : null;
       if (size === null) throw new StorageOperationError('unsupported_operation');
       if (size > singlePutLimit) throw new StorageOperationError('file_too_large');
-      const response = await request(objectUrl(ref), {method: 'PUT', headers: uploadHeaders(options), body});
+      const response = await request(objectUrl(ref), {method: 'PUT', headers: {...uploadHeaders(options),'content-length':String(size)}, body});
       if (response.status !== 200) throw new StorageOperationError('invalid_response');
       const etag = response.headers.get('etag');
       if (!etag) throw new StorageOperationError('invalid_response');
@@ -187,6 +187,32 @@ export function createR2Adapter({accountId, signer, fetcher = fetch, publicOrigi
       if (/^<Error(?:\s|>)/.test(xml)) throw errorFromStatus(response.status, xml);
       if (!/^<CopyObjectResult(?:\s|>)/.test(xml) || !/<ETag>[^<]+<\/ETag>/.test(xml)) throw new StorageOperationError('invalid_response');
       return {ref: destination};
+    },
+    async list(bucket, {cursor,limit=100} = {}) {
+      if (!bucketPattern.test(bucket) || !Number.isSafeInteger(limit) || limit<1 || limit>1000 ||
+          (cursor!==undefined&&(typeof cursor!=='string'||cursor.length>8192))) throw new StorageOperationError('invalid_request');
+      const url=new URL(`${endpoint}/${bucket}`);
+      url.searchParams.set('list-type','2');url.searchParams.set('max-keys',String(limit));url.searchParams.set('encoding-type','url');
+      if(cursor)url.searchParams.set('continuation-token',cursor);
+      const response=await request(url,{method:'GET'});
+      const xml=await response.text();
+      if (!/<ListBucketResult(?:\s|>)/.test(xml)||!/<\/ListBucketResult>\s*$/.test(xml)) throw new StorageOperationError('invalid_response');
+      const entity=value=>value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,match=>{
+        const predefined={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};
+        if(Object.hasOwn(predefined,match))return predefined[match];
+        return String.fromCodePoint(match.startsWith('&#x')?parseInt(match.slice(3,-1),16):Number(match.slice(2,-1)));
+      });
+      const field=(document,name)=>{const match=new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(document);return match?entity(match[1]):null;};
+      const encoded=field(xml,'EncodingType')==='url';
+      const items=Array.from(xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g),match=>{
+        const raw=field(match[1],'Key'),size=field(match[1],'Size'),sizeBytes=Number(size),etag=field(match[1],'ETag'),modifiedAt=field(match[1],'LastModified');
+        if(!raw||size===null||!/^\d+$/.test(size)||!etag||!modifiedAt||!Number.isSafeInteger(sizeBytes)||sizeBytes<0||!Number.isFinite(Date.parse(modifiedAt)))throw new StorageOperationError('invalid_response');
+        return {key:encoded?decodeURIComponent(raw):raw,sizeBytes,etag,modifiedAt};
+      });
+      const truncated=field(xml,'IsTruncated'),next=field(xml,'NextContinuationToken');
+      const count=field(xml,'KeyCount');
+      if((count!==null&&(!/^\d+$/.test(count)||Number(count)!==items.length))||items.length>limit||!['true','false'].includes(truncated)||truncated==='true'&&!next)throw new StorageOperationError('invalid_response');
+      return {items,cursor:truncated==='true'?next:null};
     },
     async remove(ref) {
       const response = await request(objectUrl(ref), {method: 'DELETE'});

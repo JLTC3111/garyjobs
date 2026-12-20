@@ -24,7 +24,8 @@ if (r2Bucket && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(r2Bucket)) {
     try {
       // The JS module's declaration supplies the literal signed PUT contract.
       r2 = createR2Adapter({accountId, jurisdiction:jurisdiction as 'default'|'eu'|'us'|'fedramp',
-        signer:new AwsClient({accessKeyId, secretAccessKey, service:'s3', region:'auto', retries:0})}) as StorageAdapter;
+        signer:new AwsClient({accessKeyId, secretAccessKey, service:'s3', region:'auto', retries:0}),
+        fetcher:input=>fetch(input,{signal:AbortSignal.timeout(8000)})}) as StorageAdapter;
     } catch { console.warn('Jobs vacancy R2 adapter configuration is invalid'); }
   }
 }
@@ -37,6 +38,6 @@ const previewStorage = (authorization: string) => createStorage({buckets, adapte
 }});
 
 Deno.serve(vacancyImageHandler({
-  url, publishableKey, serviceKey, storage, previewStorage,
+  url, publishableKey, serviceKey, storage, previewStorage, r2Bucket,
   cleanupKey: Deno.env.get('JOBS_VACANCY_IMAGE_CLEANUP_KEY') ?? '',
 }));

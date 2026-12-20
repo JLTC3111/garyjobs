@@ -150,6 +150,43 @@ For an authorized isolated staging release, use this order:
 
 Local verification uses the targeted vacancy-image handler, editor and workflow tests with fake Auth/Storage and an ephemeral database. Hosted migration, secrets, Edge Function deployment, live R2 service validation and write-selection activation require separate authorization.
 
+### Staging validation runner
+
+`scripts/validate-vacancy-storage-staging.mjs` provides separate transport, seed, verification and cleanup commands for the isolated, migrated staging project. It rejects the Jobs production Supabase project, requires the configured staging project reference to match its API origin, checks that the Supabase media bucket is private, and uses only the named vacancy-image R2 bucket. The staging R2 bucket must have public access disabled, including any public development or custom domains.
+
+Configure the following variables securely in the staging command environment. Use current disposable account access tokens, and keep all keys and tokens out of source files and fixture manifests.
+
+| Variable | Staging value |
+|---|---|
+| `JOBS_STAGE_PROJECT_REF`, `JOBS_STAGE_SUPABASE_URL` | Exact isolated project reference and canonical HTTPS Supabase origin |
+| `JOBS_STAGE_SUPABASE_SERVICE_ROLE_KEY`, `JOBS_STAGE_SUPABASE_PUBLISHABLE_KEY` | Project-specific server and public API keys |
+| `JOBS_STAGE_R2_ACCOUNT_ID`, `JOBS_STAGE_R2_BUCKET` | R2 account and dedicated private staging bucket |
+| `JOBS_STAGE_R2_ACCESS_KEY_ID`, `JOBS_STAGE_R2_SECRET_ACCESS_KEY` | Bucket-scoped S3 credentials |
+| `JOBS_STAGE_R2_JURISDICTION` | Optional jurisdiction, default `default` |
+| `JOBS_STAGE_OWNER_ACCESS_TOKEN` | Verified protected Jobs admin token for the isolated project (workflow commands) |
+| `JOBS_STAGE_DENIED_ACCESS_TOKEN` | Separate authenticated account without CMS edit access (verification command) |
+
+After the staging environment and hosted writes have been authorized, run from the Teaching Jobs repository using its pinned Edge Function import configuration. Keep the fixture manifest in a dedicated temporary directory. For example, define a reusable command in the local shell:
+
+```sh
+mkdir -p /private/tmp/jobs-storage-stage
+stage_manifest=/private/tmp/jobs-storage-stage/fixture.json
+stage_validate() {
+  deno run --no-lock --config supabase/functions/jobs-vacancy-image/deno.json \
+    --allow-env --allow-net \
+    --allow-read=dist/assets,/private/tmp/jobs-storage-stage \
+    --allow-write=/private/tmp/jobs-storage-stage \
+    scripts/validate-vacancy-storage-staging.mjs "$@"
+}
+```
+
+1. `stage_validate transport` uploads distinct PNG fixtures to the same generated key in both private buckets, verifies metadata, bytes, signed and unsigned reads, duplicate-write rejection, copying, provider isolation and confirmed removal of its temporary objects.
+2. With new image reservation selection set to Supabase, run `stage_validate seed "$stage_manifest"`. This creates a uniquely named disposable draft, uploads and attaches one Supabase image, and checks private staff preview and public denial. The manifest records fixture IDs and provider locations only.
+3. After authorized staging selection of R2, run `stage_validate verify "$stage_manifest"`. The runner adds an R2 image, exercises staff preview and denied-account requests, publishes the mixed gallery, verifies public GET/HEAD and revalidation, checks the live snapshot during draft removal, then verifies managed deletion of the R2 image and continuity of the Supabase image. A successful run archives the disposable vacancy, detaches its photographs and verifies both storage removals. The archived fixture retains the CMS audit history.
+4. If verification is interrupted, `stage_validate cleanup "$stage_manifest"` reconciles only the recorded fixture. It confirms vacancy identity and checks each image's membership in that vacancy's removed-photo list before invoking the existing protected-owner deletion workflow. A missing or unresolved reservation receipt requires operator review of the recorded fixture marker and the existing abandoned-upload cleanup workflow. Keep the manifest until physical removal is confirmed.
+
+The runner leaves provider selection to the authorized staging operator. Validate write-selection rollback with a retained R2 image in the isolated environment before enabling a production pilot. The real R2 bucket's domain exposure, network latency and provider response compatibility remain staging acceptance checks. The runner's local synthetic tests can be executed without network access using `node --test tests/jobs-vacancy-storage-staging.test.mjs`.
+
 ## Rollout (database migration applied; remaining steps pending)
 
 1. Review `supabase/migrations/20261116043122_teaching_jobs_cms_and_recruitment.sql` against the intended shared project. It creates only `jobs_*`/`jobs_private` objects and app bucket guards. No Home/Agency roles are reused.
@@ -172,3 +209,17 @@ Database tests cover CMS capabilities, unrelated-app rejection, bilingual valida
 Final integration regressions also cover browser-history cancellation/confirmed CMS teardown, visible bilingual vacancy salaries, employer profile body/website/logo rendering, unsafe employer URL rejection, and attempts to archive a renamed working employer/category/location while its previous published slug is still referenced. The final local suite passes **22 tests**; the production build and `git diff --check` pass. These are local/mock/in-memory checks, not hosted deployment or real-browser acceptance.
 
 Current limits: recruitment history shows the latest 100 events/documents and 20 notes with explicit labels; content revision/media lists show the latest 100. The first release does not send transactional email, schedule interviews, run malware scans, expose an employer self-service portal, or implement privacy deletion automation. No live backend/SMTP/storage/browser deployment verification is claimed.
+
+## Vacancy storage readiness hardening
+
+The Jobs production browser configuration previously pointed directly at the shared production Supabase project. The build now generates the public Jobs configuration from the deployment context before packaging either the static portal or the public vacancy functions.
+
+- Netlify's production deployment retains the current production project and public key. For an isolated branch or deploy preview, set `JOBS_SUPABASE_URL` and `JOBS_SUPABASE_PUBLISHABLE_KEY` together in that branch's Builds environment. The build rejects missing values, a production project/key in a branch deployment, and secret API keys. Local Git branch builds enforce the isolated project requirement too. The generated configuration includes public values only. Run the existing `npm run build` as the Netlify build command.
+- The production provider migration `20261217062539_jobs_vacancy_image_storage_providers.sql` was absent in the last read-only check. Apply it before `20261220130236_jobs_vacancy_media_readiness.sql` in the intended isolated database. Both start with the Supabase provider selected and preserve existing objects.
+- The readiness migration adds idempotent upload request identities and SHA-256 evidence, active write leases, retryable deletion checkpoints, deletion receipts, and private inventory tables. R2 PUT requests sign their fixed content length. The Edge Function verifies R2 read-back bytes before confirming the reserved image, and an interrupted browser retry uses the same request identity and prepared bytes.
+- The protected Jobs administrator can open Vacancy Storage & Media Management in Vacancies or the Media Library. It includes registered media, R2 observations, missing files, removed/abandoned files, review, deletion history, search, pagination, inspection of registered photos, and held confirmation for cleanup or explicit permanent deletion. Recoverable removed photos continue to use the existing vacancy-editor restore action. A failed scan retains the preceding completed observation. Unexpected or retired objects seen in the bucket require review, since the bucket may be reused by a later deployment.
+- Deploy the updated `jobs-vacancy-image` Edge Function after the migrations. Configure its existing server-only `JOBS_VACANCY_IMAGE_CLEANUP_KEY` secret, and in the same Supabase project create the matching Vault secret `gary_jobs_vacancy_cleanup_key` and a Vault secret `gary_jobs_vacancy_cleanup_url` containing that project's full `https://<project-ref>.supabase.co/functions/v1/jobs-vacancy-image?cleanup=1` endpoint. Run `supabase/ops/schedule-jobs-vacancy-cleanup.sql` only after the intended project and activation have been authorized. It creates the hourly Jobs-specific cleanup job, including bounded R2 inventory scans when configured. The existing 24-hour abandoned-upload eligibility and protected permanent-deletion checks are preserved.
+
+The designated future R2 buckets are `garyjobs-r2-vacancy-images`, `garyjobs-r2-candidate-cvs`, `garyjobs-r2-jobs-media`, `garyjobs-r2-profile-photos` and `garyjobs-r2-deletion`. Vacancy image uploads use the private vacancy-image bucket when the database provider selector is explicitly enabled. Both previews and public vacancy delivery use the established publication/permission checks. Validate against a separate database before production activation. The same physical R2 bucket can be used during sequential validation and production rollout; clean up recorded staging fixtures first, and preserve unknown objects for review. The candidate CV, marketing, avatar and physical trash-bucket integrations remain separate future work.
+
+Only the vacancy Edge Function needs `JOBS_VACANCY_R2_BUCKET=garyjobs-r2-vacancy-images`, `JOBS_VACANCY_R2_ACCOUNT_ID`, `JOBS_VACANCY_R2_ACCESS_KEY_ID`, and `JOBS_VACANCY_R2_SECRET_ACCESS_KEY` for the initial pilot, plus an optional jurisdiction. These server credentials belong in Supabase Edge Function secrets. Keep this bucket private. Netlify's branch requires the two public Supabase build variables described above. The write provider stays Supabase until the hosted migration, cleanup scheduler and live isolated workflow are verified.

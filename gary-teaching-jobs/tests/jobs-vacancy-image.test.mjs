@@ -205,6 +205,7 @@ test('forget settles the exact provider only after confirming absence, and prese
    fetcher:async(url,options)=>{
     requests.push({url,options});
     if(url.endsWith('/jobs_vacancy_image_forget_managed')) return Response.json(locator);
+    if(url.endsWith('/jobs_vacancy_image_cleanup_allowed')) return Response.json(true);
     if(url.endsWith('/jobs_vacancy_image_cleanup_finish_managed')) return Response.json(fixture.finished);
     if(url.endsWith('/jobs_vacancy_image_cleanup_retry_managed')) return Response.json(null);
     return Response.json({}, {status:403});
@@ -231,4 +232,55 @@ test('forget settles the exact provider only after confirming absence, and prese
  assert.equal(gone.requests.some(request=>request.url.endsWith('/jobs_vacancy_image_cleanup_retry_managed')),false);
  assert.deepEqual(JSON.parse(gone.requests.at(-1).options.body),{p_image_id:id,p_claim_token:token,p_provider:ref.provider,p_bucket:ref.bucket,p_key:id});
  assert.deepEqual(gone.operations,['stat','remove','stat']);
+});
+
+test('browser retries an interrupted upload with the same request ID and prepared bytes',async t=>{
+ const png=await readFile(new URL('../dist/assets/favicon-32.png',import.meta.url));
+ const file=new File([png],'retry.png',{type:'image/png'}),priorBitmap=globalThis.createImageBitmap,priorXHR=globalThis.XMLHttpRequest;
+ t.after(()=>{if(priorBitmap)globalThis.createImageBitmap=priorBitmap;else delete globalThis.createImageBitmap;if(priorXHR)globalThis.XMLHttpRequest=priorXHR;else delete globalThis.XMLHttpRequest;});
+ globalThis.createImageBitmap=async()=>({width:32,height:32,close(){}});
+ const requests=[];
+ globalThis.XMLHttpRequest=class {
+  headers={};upload={};
+  open(){}
+  setRequestHeader(key,value){this.headers[key]=value;}
+  send(bytes){requests.push({bytes,headers:this.headers});if(requests.length===1){this.onerror();return;}
+   this.status=201;this.response={id:'fixture'};this.onload();}
+ };
+ const db={auth:{getSession:async()=>({data:{session:{access_token:'fixture',user:{id:'editor'}}}})}};
+ assert.deepEqual(await uploadVacancyImage(db,'11000000-0000-4000-8000-000000000001',file,()=>{}),{id:'fixture'});
+ assert.equal(requests.length,2);assert.equal(requests[0].bytes,requests[1].bytes);
+ assert.match(requests[0].headers['X-Jobs-Upload-Id'],/^[0-9a-f-]{36}$/);
+ assert.equal(requests[0].headers['X-Jobs-Upload-Id'],requests[1].headers['X-Jobs-Upload-Id']);
+});
+
+test('R2 readiness verifies a successful PUT and reuses an acknowledged reservation on retry',async()=>{
+ const api='https://supabase.example.test',id='11000000-0000-4000-8000-000000000001',requestId='12000000-0000-4000-8000-000000000001';
+ const bytes=new Uint8Array([1,2,3]),ref={provider:'r2',bucket:'garyjobs-r2-vacancy-images',key:id};
+ let state='pending',sha256,uploads=0,actual=bytes;
+ const handler=vacancyImageHandler({
+  url:api,publishableKey:'publishable',serviceKey:'server',cleanupKey:'fixture',
+  prepareImage:async()=>({bytes,type:'image/webp',width:32,height:32}),
+  storage:{
+   async upload(){uploads++;return {ref,etag:'"fixture"'};},
+   async stat(){return {ref,sizeBytes:3,contentType:'image/webp',id:null,version:null,etag:'"fixture"'};},
+   async download(){return new Response(actual).body;}
+  },
+  async fetcher(url,options){
+   if(url.endsWith('/jobs_capabilities'))return Response.json({edit:true});
+   if(url.endsWith('/jobs_vacancy_image_reserve_retry')){
+    const payload=JSON.parse(options.body);assert.equal(payload.p_request_id,requestId);
+    if(!sha256)sha256=payload.p_sha256;else assert.equal(payload.p_sha256,sha256);
+    assert.match(sha256,/^[a-f0-9]{64}$/);
+    return Response.json({id,...ref,state,sha256,mime_type:'image/webp',size_bytes:3,object_id:null,version:null,etag:state==='ready'?'"fixture"':null});
+   }
+   if(url.endsWith('/jobs_vacancy_image_ready_managed')){state='ready';return Response.json(true);}
+   assert.fail(url);
+  }
+ });
+ const send=()=>handler(new Request(api+'/?vacancy='+id,{method:'POST',body:bytes,headers:{authorization:'Bearer editor','content-type':'image/webp','x-jobs-upload-id':requestId}}));
+ assert.equal((await send()).status,201);assert.equal((await send()).status,201);
+ assert.equal(uploads,1,'a successful reservation retry cannot upload a duplicate');
+ actual=new Uint8Array([1,2,4]);
+ assert.equal((await send()).status,502,'same-sized different bytes must fail verification');
 });

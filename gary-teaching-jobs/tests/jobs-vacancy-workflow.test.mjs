@@ -457,6 +457,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
           jobs_vacancy_image_ready_managed:'select public.jobs_vacancy_image_ready_managed($1,$2,$3,$4,$5,$6,$7,$8,$9) as result',
           jobs_vacancy_image_published_reference:'select public.jobs_vacancy_image_published_reference($1) as result',
           jobs_vacancy_image_cleanup_claim_managed:"select coalesce(jsonb_agg(item),'[]'::jsonb) result from public.jobs_vacancy_image_cleanup_claim_managed() item",
+          jobs_vacancy_image_cleanup_allowed:'select public.jobs_vacancy_image_cleanup_allowed($1,$2) as result',
           jobs_vacancy_image_cleanup_finish_managed:'select public.jobs_vacancy_image_cleanup_finish_managed($1,$2,$3,$4,$5) as result',
           jobs_vacancy_image_cleanup_retry_managed:'select public.jobs_vacancy_image_cleanup_retry_managed($1,$2) as result',
         }[name];
@@ -805,4 +806,70 @@ test('end-to-end: an invalid existing category remains saveable as draft but Pub
     assert.equal((await h.one('select data from public.jobs_public_content where id=$1',[saved.id])).data.category_slug,'centers');
     assert.equal((await h.one("select count(*)::int n from public.jobs_cms_entries where kind='vacancy'")).n,1);
   }finally{await h.close();}
+});
+
+test('Jobs readiness migration preserves retry identity, schedules explicit deletion retries and reports missing or unknown objects',async()=>{
+ const h=await setup({protectedAdmin:true});
+ const bucket='garyjobs-r2-vacancy-images',requestId='42000000-0000-4000-8000-000000000001',sha='a'.repeat(64);
+ const operator=async(fn)=>{await h.pg.exec('reset role');try{return await fn();}finally{await h.as(true);}};
+ const service=async(fn)=>{await h.pg.exec('reset role;set role service_role');try{return await fn();}finally{await h.as(true);}};
+ const rpc=async(name,args)=> (await h.one(`select public.jobs_vacancy_image_${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) as result`,args)).result;
+ const catalogue=(view,search='')=>h.one('select public.jobs_vacancy_media_catalogue($1,$2,0) as result',[view,search]).then(row=>row.result);
+ try{
+  const draft=await h.one('select * from public.jobs_cms_save($1,null)',[{...emptyEntry('vacancy'),slug:'r2-readiness',title_en:'R2 readiness',data:{hours:60}}]);
+  await operator(()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket=$1 where singleton",[bucket]));
+  const reserve=[draft.id,'image/webp',100,32,32,requestId,sha];
+  const first=await rpc('reserve_retry',reserve);
+  assert.equal(first.provider,'r2');assert.equal(first.bucket,bucket);assert.equal(first.state,'pending');
+  assert.equal((await rpc('reserve_retry',reserve)).id,first.id);
+  await assert.rejects(()=>rpc('reserve_retry',[...reserve.slice(0,6),'b'.repeat(64)]),error=>error.code==='PT409');
+  assert.equal(await service(()=>rpc('ready_managed',[first.id,'r2',bucket,first.id,'image/webp',100,null,null,'"first"'])),true);
+  assert.equal((await rpc('reserve_retry',reserve)).state,'ready');
+  assert.equal(await service(()=>rpc('ready_managed',[first.id,'r2',bucket,first.id,'image/webp',100,null,null,'"first"'])),true,'matching acknowledgement retries are idempotent');
+  await operator(()=>h.pg.query('update jobs_private.vacancy_images set attached_at=now() where id=$1',[first.id]));
+  const forgotten=await rpc('forget_managed',[first.id]);
+  await service(()=>rpc('cleanup_retry_managed',[first.id,forgotten.claim_token]));
+  const claimed=await service(()=>h.one("select coalesce(jsonb_agg(item),'[]') as result from public.jobs_vacancy_image_cleanup_claim_managed() item")).then(row=>row.result);
+  assert.equal(claimed[0].id,first.id,'previously attached explicit deletions must be retried');
+  const claim=claimed[0].claim_token;
+  assert.equal(await service(()=>rpc('cleanup_allowed',[first.id,claim])),true);
+  const finish=[first.id,claim,'r2',bucket,first.id];
+  assert.equal(await service(()=>rpc('cleanup_finish_managed',finish)),true);
+  assert.equal(await service(()=>rpc('cleanup_finish_managed',finish)),true);
+  assert.equal(await service(()=>rpc('cleanup_finish_managed',[first.id,requestId,'r2',bucket,first.id])),false);
+  await assert.rejects(()=>rpc('reserve_retry',reserve),error=>error.code==='PT409');
+  assert.equal((await catalogue('history',first.id)).items[0].status,'deleted');
+
+  const second=await rpc('reserve_retry',[...reserve.slice(0,5),'42000000-0000-4000-8000-000000000002',sha]);
+  await operator(()=>h.pg.query("update jobs_private.vacancy_images set created_at=now()-interval '2 days' where id=$1",[second.id]));
+  assert.equal((await service(()=>h.one("select count(*) n from public.jobs_vacancy_image_cleanup_claim_managed()"))).n,0,'a retry lease protects even an old reservation');
+  assert.equal(await service(()=>rpc('ready_managed',[second.id,'r2',bucket,second.id,'image/webp',100,null,null,'"second"'])),true);
+  const later=await rpc('reserve_retry',[...reserve.slice(0,5),'42000000-0000-4000-8000-000000000003',sha]);
+  const scan=await service(()=>rpc('inventory_cursor',[bucket]));
+  const objects=[{key:'unknown.jpg',sizeBytes:20,etag:'"unknown"',modifiedAt:'2020-01-01T00:00:00Z'},{key:first.id,sizeBytes:100,etag:'"first"',modifiedAt:'2020-01-01T00:00:00Z'}];
+  assert.equal(await service(()=>rpc('inventory_page',[bucket,scan.cycle,null,null,JSON.stringify(objects)])),true);
+  const review=await catalogue('review');
+  assert.deepEqual(new Set(review.items.map(item=>item.status)),new Set(['unregistered','retired_residue']));
+  assert.ok(review.items.every(item=>!item.can_forget));
+  assert.equal((await catalogue('missing',second.id)).total,1);
+  assert.equal(await service(()=>rpc('ready_managed',[later.id,'r2',bucket,later.id,'image/webp',100,null,null,'"later"'])),true);
+  assert.equal((await catalogue('missing',later.id)).total,0,'a photo verified after the completed scan is not missing');
+  const previous=(await catalogue('inventory')).scans[0].completedAt;
+  await operator(()=>h.pg.query("update jobs_private.vacancy_r2_scans set completed_at=now()-interval '31 minutes'"));
+  const next=await service(()=>rpc('inventory_cursor',[bucket]));
+  await service(()=>rpc('inventory_page',[bucket,next.cycle,null,'old-cursor',JSON.stringify([])]));
+  await service(()=>rpc('inventory_failure',[bucket,next.cycle,'old-cursor','invalid_response',true]));
+  const failed=(await catalogue('inventory')).scans[0];
+  assert.equal(failed.completedAt,previous);assert.ok(failed.failedAt);
+  const restarted=await service(()=>rpc('inventory_cursor',[bucket]));assert.equal(restarted.cursor,null);
+  assert.notEqual(restarted.cycle,next.cycle);
+  const editor='41000000-0000-4000-8000-000000000098';
+  await operator(async()=>{
+    await h.pg.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[editor,'editor-readiness@example.test']);
+    await h.pg.query("insert into jobs_private.staff_members(user_id,role) values($1,'editor')",[editor]);
+  });
+  await h.as(true,editor);
+  await assert.rejects(()=>catalogue('inventory'),error=>error.code==='42501');
+  await assert.rejects(()=>rpc('inventory_cursor',[bucket]),/permission denied/);
+ }finally{await h.close();}
 });
