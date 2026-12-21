@@ -377,6 +377,7 @@ test('featured image migration works without the optional staff eligibility migr
 test('featured vacancy image survives drafts, replacement, archive, republication and removal',async()=>{
   const bucket='jobs-vacancy-images', r2Bucket='jobs-vacancy-images-r2', origin='https://supabase.example.test';
   const supabaseFiles=new Map(), r2Files=new Map(), failRemoval=new Set(), progressSeen=[];
+  let interruptFirstUpload=true;
   let h;
   const system=async(role, operation)=>{
     await h.pg.exec('reset role');
@@ -473,6 +474,11 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
   h=await setup({protectedAdmin:true,mountVacancyImage:(root,options)=>mountVacancyImageEditor(root,{
     ...options,preview:async id=>origin+'/'+id,
     async upload(id,file,reportProgress){
+      if(interruptFirstUpload){
+        interruptFirstUpload=false;
+        assert.ok(id,'a vacancy ID is assigned before the first upload');
+        throw new Error('Interrupted first upload');
+      }
       reportProgress(.5);progressSeen.push(root.querySelector('progress').value);
       const result=await send(id,file);
       assert.equal(result.status,201);
@@ -499,7 +505,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
       finally {await h.as(true);}
     };
     const photos=async()=>(await entry()).data.vacancy_images;
-    const select=async text=>{
+    const choose=text=>{
       const input=h.root.querySelector('[data-image-file]');
       Object.defineProperty(input,'files',{configurable:true,value:[file]});
       input.dispatchEvent(new win.Event('change',{bubbles:true}));
@@ -509,18 +515,30 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
       alt.dispatchEvent(new win.Event('input',{bubbles:true}));
       assert.equal(h.root.querySelector('[data-image-preview]').alt,text);
       h.root.querySelector('[data-image-alt="vi"]').value='Lớp học';
+    };
+    const select=async text=>{
+      choose(text);
       h.root.querySelector('[data-image-upload]').click();
       await until(async()=>(await photos())?.some(image=>image.alt_en===text),'vacancy image attached');
       await settle();
       return (await photos()).find(image=>image.alt_en===text).id;
     };
     await h.click('new');
-    assert.equal(h.root.querySelector('[data-image-file]'),null,'image upload awaits saved draft');
-    h.fill();h.root.querySelector('button[type=submit]').click();
-    await until(async()=>Boolean(await entry()),'vacancy draft saved');
-    await settle();
     assert.equal(h.root.querySelector('[data-image-file]').multiple,true);
-    const first=await select('First classroom');
+    assert.equal(h.root.querySelector('[data-image-upload]').disabled,true);
+    h.fill();
+    choose('First classroom');
+    h.root.querySelector('[data-image-upload]').click();
+    await until(async()=>Boolean(await entry()) && !h.root.querySelector('[data-image-upload]').disabled,'new draft saved and interrupted upload can be retried');
+    const originalDraft=await entry();
+    assert.equal(originalDraft.status,'draft');
+    assert.equal(h.root.querySelector('[data-image-alt="en"]').value,'First classroom');
+    h.root.querySelector('[data-image-upload]').click();
+    await until(async()=>(await photos())?.some(image=>image.alt_en==='First classroom'),'vacancy image attached after retry');
+    await settle();
+    assert.equal((await entry()).id,originalDraft.id);
+    assert.equal((await h.one("select count(*)::int count from public.jobs_cms_entries where kind='vacancy'")).count,1);
+    const first=(await photos()).find(image=>image.alt_en==='First classroom').id;
     assert.equal((await entry()).data.vacancy_image,undefined);
     assert.equal((await photos())[0].cover,true);
     assert.equal(await published(),undefined);

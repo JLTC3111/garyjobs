@@ -292,9 +292,10 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
   heading.textContent = t('Vacancy photos', 'Ảnh tin tuyển dụng');
   const hint = win.document.createElement('p');
   hint.className = 'cms-hint';
-  hint.textContent = record.id
-    ? t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. JPG and PNG are saved as WebP at the same size. Describe each photo in at least one language. Crop to 16:9 keeps the original file. Choose a cover when there is more than one photo. Changes go live when you publish.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh JPG và PNG được lưu thành WebP với cùng kích thước. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Cắt 16:9 vẫn giữ tệp gốc. Chọn ảnh bìa khi có nhiều hơn một ảnh. Thay đổi hiển thị khi bạn xuất bản.')
-    : t('Save the vacancy as a draft before uploading photos.', 'Lưu bản nháp tin tuyển dụng trước khi tải ảnh lên.');
+  const photoHint = t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. JPG and PNG are saved as WebP at the same size. Describe each photo in at least one language. Crop to 16:9 keeps the original file. Choose a cover when there is more than one photo. Changes go live when you publish.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh JPG và PNG được lưu thành WebP với cùng kích thước. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Cắt 16:9 vẫn giữ tệp gốc. Chọn ảnh bìa khi có nhiều hơn một ảnh. Thay đổi hiển thị khi bạn xuất bản.');
+  hint.textContent = editable && !record.id
+    ? `${t('The vacancy will be saved as a draft before the first upload.', 'Tin tuyển dụng sẽ được lưu thành bản nháp trước lần tải ảnh đầu tiên.')} ${photoHint}`
+    : photoHint;
   const list = win.document.createElement('ul');
   list.className = 'jobs-vacancy-image-list';
   list.dataset.imageList = '';
@@ -307,7 +308,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
   removedHost.hidden = true;
   removedHost.dataset.removedList = '';
   root.append(heading, hint, list);
-  const canEdit = editable && record.id;
+  const canEdit = editable;
   let fileInput, uploadButton, progress, replaceInput;
   if (canEdit) {
     const pendingHost = win.document.createElement('div');
@@ -752,7 +753,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
     }
   };
   const loadRemoved = async () => {
-    if (!canEdit || typeof removed !== 'function') return false;
+    if (!canEdit || !record.id || typeof removed !== 'function') return false;
     const ticket = ++removedTicket;
     try {
       const rows = await removed(record.id);
@@ -994,13 +995,13 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       if (existing === false) { status.textContent = message('crop_failed'); return; }
       if (!existing) { status.textContent = message('alt_required'); root.querySelector('[data-saved-alt="en"]')?.focus(); return; }
       if (existing.length + entries.length > maxImages) { status.textContent = message('gallery_full'); return; }
-      await save(async () => {
+      await save(async (vacancyId = record.id) => {
         progress.hidden = false;
         progress.removeAttribute('value');
         status.textContent = t('Uploading image…', 'Đang tải ảnh lên…');
         const added = [];
         for (let index = 0; index < entries.length; index += 1) {
-          const uploaded = await upload(record.id, entries[index].file, fraction => { progress.value = (index + fraction) / entries.length; });
+          const uploaded = await upload(vacancyId, entries[index].file, fraction => { progress.value = (index + fraction) / entries.length; });
           const attached = vacancyImage({...uploaded, alt_en:entries[index].alt_en, alt_vi:entries[index].alt_vi});
           if (!attached) throw imageError('upload_failed');
           const next = {...attached, cover:false};

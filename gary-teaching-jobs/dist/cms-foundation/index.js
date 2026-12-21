@@ -372,14 +372,24 @@ export function mountCms(root, options) {
     if (!disposed && !draft && root.ownerDocument.activeElement === root.ownerDocument.body) restoreEditorFocus();
   }
   function saveVacancyImage(operation, success) {
-    if (!draft?.id || !capabilities.edit || busy || showIssues(validateEntry(draft, collection()))) return;
+    if (!draft || !capabilities.edit || busy || showIssues(validateEntry(draft, collection()))) return;
     const payload = structuredClone(draft), active = editorEpoch;
     return mutate(async () => {
-      const images = await operation();
-      if (disposed || active !== editorEpoch) throw new Error('Editor changed before image save');
-      if (Array.isArray(images) && images.length) { payload.data.vacancy_images = images; delete payload.data.vacancy_image; }
-      else { delete payload.data.vacancy_images; delete payload.data.vacancy_image; }
-      return adapter.save(payload, {expectedVersion: payload.version});
+      let saved = payload;
+      try {
+        if (!saved.id) saved = await adapter.save(payload, {expectedVersion: payload.version});
+        if (!saved?.id || !Number.isFinite(Number(saved.version))) throw new Error('Invalid content response');
+        if (disposed || active !== editorEpoch) throw new Error('Editor changed before image upload');
+        const images = await operation(saved.id);
+        if (disposed || active !== editorEpoch) throw new Error('Editor changed before image save');
+        const next = structuredClone(saved);
+        if (Array.isArray(images) && images.length) { next.data.vacancy_images = images; delete next.data.vacancy_image; }
+        else { delete next.data.vacancy_images; delete next.data.vacancy_image; }
+        return await adapter.save(next, {expectedVersion: saved.version});
+      } catch (error) {
+        if (saved !== payload && saved?.id) error.partialRecord = saved;
+        throw error;
+      }
     }, success);
   }
   async function mutate(operation, success, {published = false, expectedStatus} = {}) {
