@@ -122,3 +122,16 @@ html[data-jobs-theme="dark"] .jobs-workspace select:not([multiple]):not([size]):
     appearance: auto; background-image: none;
   }
 }
+
+.jobs-media-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.8rem}
+.jobs-media-heading h1{margin:0}
+.jobs-media-providers{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
+.jobs-media-providers span{padding:.35rem .65rem;border:1px solid var(--jobs-control-line);border-radius:6px;color:var(--jobs-portal-muted);background:var(--jobs-portal-soft);font-size:.85rem}
+[data-workspace-body]>.jobs-storage-overview{margin-bottom:1rem}
+.jobs-storage-actions select{flex:1 1 14rem;width:auto;min-width:0}
+.jobs-storage-stat strong{font-size:1.2rem}
+.jobs-storage-stat small{color:var(--jobs-portal-muted)}
+.jobs-storage-panel>.jobs-storage-overview{margin-top:.75rem}
+.jobs-media-management{display:grid;gap:.85rem;min-width:0}
+.jobs-media-management .jobs-media-heading,.jobs-media-management .jobs-media-providers{margin:0}
+.jobs-media-management .jobs-storage-panel{margin:0}

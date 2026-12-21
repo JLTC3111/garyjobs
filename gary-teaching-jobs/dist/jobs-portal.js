@@ -1,3 +1,4 @@
+import {mountJobsMediaManagement} from './jobs-media-management.js';
 import {createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia} from './jobs-candidate-media.js';
 import {db,capabilities,collections,createCmsAdapter,createStaffAdapter,STAGES,STAGE_LABELS,unwrap,errorText,submitApplication,uploadCv,applicationList,transitionApplication} from './jobs-backend.js';
 // Shared code contains no database credentials or cross-application authority.
@@ -37,7 +38,7 @@ function holdContent(label){
  stopContentLattice=cancel;return cancel;
 }
 const locale=()=>{try{return JSON.parse(localStorage.getItem('gary-language'))==='vi'?'vi':'en';}catch{return 'en';}};
-const accessFromUrl=url=>url.searchParams.get('access')==='staff'||(!url.searchParams.has('access')&&['cms','vacancy-order','applications','talent','staff'].includes(url.searchParams.get('view')))?'staff':'candidate';
+const accessFromUrl=url=>url.searchParams.get('access')==='staff'||(!url.searchParams.has('access')&&['cms','vacancy-order','applications','talent','staff','storage'].includes(url.searchParams.get('view')))?'staff':'candidate';
 let language=locale(),user=null,caps={},view=new URL(location.href).searchParams.get('view')||'',access=accessFromUrl(new URL(location.href)),page=1,selected=null,cms=null,staffPage=null,recovery=false,roster=[],generation=0,loading=true,capabilityError=false;
 let currentViewUrl=location.href, staffCollection=collectionFromUrl(new URL(location.href));
 let talentPage=null,vacancyOrder=null,vacancyStorage=null;
@@ -70,9 +71,9 @@ function renderChrome(){
  document.dispatchEvent(new CustomEvent('jobs:staff-navigation'));
 }
 function deadline(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('portal_timeout')),12000);})]).finally(()=>clearTimeout(timer));}
-let candidateFilesPage,candidateFilesHost;
-function clearWorkspace(keepStats=false,keepNavigation=keepStats){candidateFilesPage?.destroy();candidateFilesPage=null;candidateFilesHost=null;cms?.destroy?.({force:true});cms=null;staffPage?.destroy();staffPage=null;talentPage?.destroy();talentPage=null;vacancyOrder?.destroy();vacancyOrder=null;vacancyStorage?.destroy();vacancyStorage=null;selected=null;filterValues={};page=1;if(!keepNavigation)$('#workspace-nav').replaceChildren();$('#workspace-view').replaceChildren();if(!keepStats)resetRecruitmentStats();}
-const mayLeave=()=>(cms?.canLeave?.()??true)&&(talentPage?.canLeave()??true)&&(candidateFilesPage?.canLeave()??true)&&(vacancyOrder?.canLeave()??true);
+let candidateFilesPage,candidateFilesHost,mediaPage;
+function clearWorkspace(keepStats=false,keepNavigation=keepStats){mediaPage?.destroy();mediaPage=null;candidateFilesPage?.destroy();candidateFilesPage=null;candidateFilesHost=null;cms?.destroy?.({force:true});cms=null;staffPage?.destroy();staffPage=null;talentPage?.destroy();talentPage=null;vacancyOrder?.destroy();vacancyOrder=null;vacancyStorage?.destroy();vacancyStorage=null;selected=null;filterValues={};page=1;if(!keepNavigation)$('#workspace-nav').replaceChildren();$('#workspace-view').replaceChildren();if(!keepStats)resetRecruitmentStats();}
+const mayLeave=()=>(cms?.canLeave?.()??true)&&(talentPage?.canLeave()??true)&&(candidateFilesPage?.canLeave()??true)&&(mediaPage?.canLeave()??true)&&(vacancyOrder?.canLeave()??true);
 function requestKey(vacancy){const key='jobs-request:'+user.id+':'+(vacancy||'general');try{let value=sessionStorage.getItem(key);if(!value){value=crypto.randomUUID();sessionStorage.setItem(key,value);}return value;}catch{return crypto.randomUUID();}}
 async function guarded(task){const g=generation;try{return await task();}catch(e){if(g===generation){status(errorText(e,language),true);if(e?.code==='42501'||[401,403].includes(e?.status))schedulePermissionRefresh(true);}throw e;}}
 function renderAuth(preserveForm=false){
@@ -130,7 +131,7 @@ function staffNavGroups(){
   ['recruitment',t('Recruitment','Tuyển dụng'),'briefcase-business',recruitment],
   ['directory',t('Directories','Danh mục'),'list-tree',content('employer','category','location')],
   ['knowledge',t('Guides & answers','Cẩm nang & giải đáp'),'library-big',content('guide','faq')],
-  ['media',t('Content & media','Nội dung & tư liệu'),'images',content('media')],
+  ['media',t('Content & media','Nội dung & tư liệu'),'images',[...content('media'),...(caps.role==='admin'?[{id:'storage',label:t('Storage & Media Management','Quản lý kho và tư liệu'),icon:'database'}]:[])]],
   ['administration',t('Administration','Quản trị'),'shield-check',caps.view_staff?[{id:'staff',label:t('Staff management','Quản lý nhân viên'),icon:'key-round'}]:[]]
  ].filter(([, , ,items])=>items.length);
 }
@@ -178,7 +179,7 @@ function renderStaffNavigation(nav){
 }
 function nav(){
  const permitted=access==='staff'?[...(caps.read?['cms']:[]),...(caps.recruit?['applications']:[]),
-  ...(caps.recruit===true?['talent']:[]),...(!caps.read&&caps.role?['vacancy-order']:[]),...(caps.view_staff?['staff']:[])]:['mine'];
+  ...(caps.recruit===true?['talent']:[]),...(!caps.read&&caps.role?['vacancy-order']:[]),...(caps.view_staff?['staff']:[]),...(caps.role==='admin'?['storage']:[])]:['mine'];
  const requested=view;
  if(staffCollection==='media'&&caps.media!==true)staffCollection='vacancy';
  if(!permitted.includes(view)&&!(access==='candidate'&&view==='apply'))view=permitted[0]||'';
@@ -242,6 +243,11 @@ async function renderView(){
  if(view==='vacancy-order'&&access==='staff'&&caps.role){
   placeVacancyOrder(body,true);
   return;
+ }
+ if(view==='storage'&&access==='staff'&&caps.role==='admin'){
+  const mountedAt=generation;const host=document.createElement('div');body.append(host);
+  mediaPage=mountJobsMediaManagement(host,{db,language,allowed:()=>generation===mountedAt&&view==='storage'&&access==='staff'&&caps.role==='admin'});
+  await mediaPage.ready;return;
  }
  if(view==='cms'){
   if(!caps.read){body.textContent=t('Jobs content access is not assigned to this account.','Tài khoản này chưa được cấp quyền nội dung Jobs.');return;}
@@ -439,6 +445,7 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
  if(cms)cms.setLanguage(language);
  else if(staffPage)staffPage.setLanguage(language);
  else if(talentPage)talentPage.setLanguage(language);
+ else if(mediaPage)mediaPage.setLanguage(language);
  else if(view==='apply'&&$('#persistent-application'))$('#persistent-application').dispatchEvent(new Event('jobs:language'));
  else if(!vacancyOrder&&user&&!loading&&!recovery)void renderView().catch(e=>status(errorText(e,language),true,true));
 });

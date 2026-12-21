@@ -83,7 +83,7 @@ test('Jobs renders unique Lucide symbols for headings and destinations across si
  try{
   const nav=h.doc.querySelector('#workspace-nav');
   const controls=[...nav.querySelectorAll('.branched-menu__head, [data-collection], [data-view]')];
-  assert.equal(controls.length,15);
+  assert.equal(controls.length,16);
   const icons=controls.map(button=>{
    const matches=button.querySelectorAll(':scope > svg.branched-menu__icon');
    assert.equal(matches.length,1);
@@ -101,6 +101,7 @@ test('Jobs renders unique Lucide symbols for headings and destinations across si
   assert.equal(grid.getAttribute('data-lucide'),'layout-grid');
   assert.ok(nav.querySelector('[data-view=talent] [data-lucide=user-search]'));
   assert.ok(nav.querySelector('[data-view=staff] [data-lucide=key-round]'));
+  assert.ok(nav.querySelector('[data-view=storage] [data-lucide=database]'));
   await h.click('#portal-language');
   await h.click('[data-jobs-sidebar-toggle]');
   assert.equal(nav.hasAttribute('data-branched-rail'),true);

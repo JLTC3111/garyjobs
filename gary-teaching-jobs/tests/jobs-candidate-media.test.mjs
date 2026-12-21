@@ -2,17 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
+import {jobsMediaHandler} from '../supabase/functions/jobs-media/handler.mjs';
+import {imageBytes} from './helpers/jobs-avatar-webp.mjs';
 import {candidateMediaHandler} from '../supabase/functions/jobs-candidate-media/handler.mjs';
 
 const candidate='70000000-0000-4000-8000-000000000001';
 const other='70000000-0000-4000-8000-000000000002';
 const recruiter='70000000-0000-4000-8000-000000000003';
 const editor='70000000-0000-4000-8000-000000000004';
+const owner='70000000-0000-4000-8000-000000000005';
+const administrator='70000000-0000-4000-8000-000000000006';
 const application='80000000-0000-4000-8000-000000000001';
 const pdf='%PDF-1.7 fixture';
 const migrations=(await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')).sort();
 
-test('private candidate R2 uploads preserve CV attachments, ownership and retryable deletion',async()=>{
+test('Jobs R2 media preserves private ownership, verified uploads, quarantine and explicit permanent deletion',async()=>{
   const db=new PGlite(),objects=new Map();
   try{
     await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
@@ -25,9 +29,10 @@ test('private candidate R2 uploads preserve CV attachments, ownership and retrya
       alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
     // Use the real migration chain, including the Jobs-only recruiter predicates.
     for(const file of migrations)await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
-    for(const id of [candidate,other,recruiter,editor])await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,id+'@example.test']);
+    for(const id of [candidate,other,recruiter,editor,owner,administrator])await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,id+'@example.test']);
     for(const id of [candidate,other])await db.query('insert into public.jobs_candidates(id,full_name,email) values($1,$2,$3)',[id,'Candidate',id+'@example.test']);
     await db.query("insert into jobs_private.staff_members(user_id,role) values($1,'recruiter'),($2,'editor')",[recruiter,editor]);
+    await db.query("insert into jobs_private.staff_members(user_id,role,protected) values($1,'admin',true),($2,'admin',false)",[owner,administrator]);
     await db.query('insert into public.jobs_applications(id,candidate_id,vacancy_title,client_request_id) values($1,$2,\'Teaching\',gen_random_uuid())',[application,candidate]);
     const rpc=async(actor,operation,data)=>{
       await db.exec('set role service_role');
@@ -38,10 +43,13 @@ test('private candidate R2 uploads preserve CV attachments, ownership and retrya
     const missing=()=>Object.assign(new Error('missing'),{code:'not_found'});
     let failDelete=false,failVerify=false;
     const storage={
-      async stat(ref){const item=objects.get(key(ref));if(!item)throw missing();return {sizeBytes:item.bytes.length,contentType:item.type};},
+      async stat(ref){const item=objects.get(key(ref));if(!item)throw missing();return {sizeBytes:item.bytes.length,contentType:item.type,etag:'fixture-etag'};},
       async upload(ref,bytes,{contentType}){objects.set(key(ref),{bytes:bytes.slice(),type:contentType});},
       async download(ref){const item=objects.get(key(ref));if(!item)throw missing();return new Blob([failVerify?new Uint8Array([0]):item.bytes]).stream();},
       async signDownload(ref){return 'https://example.test/'+key(ref);},
+      async list(bucket){
+        return {cursor:null,items:[...objects].filter(([name])=>name.startsWith(bucket+'/')).map(([name,item])=>({key:name.slice(bucket.length+1),sizeBytes:item.bytes.length,etag:'fixture-etag',modifiedAt:'2020-01-01T00:00:00Z'}))};
+      },
       async remove(ref){if(failDelete)throw new Error('provider unavailable');objects.delete(key(ref));}
     };
     const handle=candidateMediaHandler({namespace:'staging-ref',storage,action:rpc,authenticate:async header=>header?.slice(7)||null});
@@ -96,6 +104,92 @@ test('private candidate R2 uploads preserve CV attachments, ownership and retrya
     assert.equal((await post(recruiter,{action:'list',candidate_id:editor})).status,403);
     await db.query("update jobs_private.staff_members set active=false where user_id=$1",[recruiter]);
     assert.equal((await post(recruiter,{action:'list',candidate_id:candidate})).status,403);
+    // Site-wide management uses the real migrations and the mock R2 provider.
+    const serviceRpc=async(name,args)=>{
+      assert.match(name,/^[a-z_]+$/);
+      await db.exec('set role service_role');
+      try{
+        const result=await db.query('select public.'+name+'('+Object.keys(args).map((_,i)=>'$'+(i+1)).join(',')+') result',Object.values(args));
+        return name==='jobs_media_cleanup_claim'?result.rows.map(row=>row.result):result.rows[0]?.result;
+      }finally{await db.exec('reset role');}
+    };
+    const unified=jobsMediaHandler({namespace:'staging-ref',storage,authenticate:async header=>header?.slice(7)||null,
+      role:actor=>serviceRpc('jobs_media_admin_role',{p_actor:actor}),rpc:serviceRpc,cleanupKey:'fixture-only'});
+    const manage=(actor,data)=>unified(new Request('https://example.test/jobs-media',{method:'POST',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:JSON.stringify(data)}));
+    const cmsUpload=(actor)=>unified(new Request('https://example.test/jobs-media',{method:'PUT',headers:{authorization:'Bearer '+actor,'content-type':'image/png',
+      'x-jobs-media-action':'cms','x-jobs-file-name':'fixture.png','x-jobs-alt-en':'Image fixture','x-jobs-alt-vi':encodeURIComponent('Ảnh fixture')},body:png}));
+    const avatarUpload=(actor,expected='none')=>unified(new Request('https://example.test/jobs-media',{method:'PUT',headers:{authorization:'Bearer '+actor,'content-type':'image/webp',
+      'x-jobs-media-action':'avatar','x-jobs-avatar-owner':actor,'x-jobs-avatar-version':expected},body:imageBytes}));
+    await db.exec('update jobs_private.media_r2_settings set cms_enabled=true,avatar_enabled=true');
+    assert.equal((await cmsUpload(administrator)).status,403);
+    const cms=await cmsUpload(owner);assert.equal(cms.status,200,await cms.clone().text());
+    const cm=await cms.json();
+    assert.equal(cm.storage_provider,'r2');
+    assert.equal((await (await cmsUpload(owner)).json()).id,cm.id);
+    const served=await unified(new Request('https://example.test/jobs-media?image='+cm.id));
+    assert.equal(served.status,200);assert.deepEqual(new Uint8Array(await served.arrayBuffer()),png);
+    const accountImage=await avatarUpload(candidate);assert.equal(accountImage.status,200,await accountImage.clone().text());
+    const avatar=await accountImage.json();
+    assert.equal((await manage(other,{action:'avatar_read',path:avatar.path})).status,403);
+    const avatarBytes=await manage(candidate,{action:'avatar_read',path:avatar.path});
+    assert.equal(avatarBytes.status,200);assert.deepEqual(Buffer.from(await avatarBytes.arrayBuffer()),imageBytes);
+    const replacement=await avatarUpload(candidate,avatar.version);assert.equal(replacement.status,200,await replacement.clone().text());
+    const secondAvatar=await replacement.json();
+    const replaced=(await db.query("select mode,phase from jobs_private.media_cleanup_queue where source_id=$1",[avatar.version])).rows[0];
+    assert.deepEqual(replaced,{mode:'quarantine',phase:'done'});
+    const removed=await manage(candidate,{action:'avatar_remove',owner:candidate,expected:secondAvatar.version});
+    assert.equal(removed.status,200,await removed.clone().text());
+    const permanent=(await db.query("select mode,phase from jobs_private.media_cleanup_queue where source_id=$1",[secondAvatar.version])).rows[0];
+    assert.deepEqual(permanent,{mode:'permanent',phase:'done'});
+    const catalogue=await manage(administrator,{action:'catalogue',view:'inventory'});
+    assert.equal(catalogue.status,200,await catalogue.clone().text());
+    const report=await catalogue.json();assert.equal(report.canCleanup,false);
+    assert.equal(report.buckets.filter(row=>row.provider==='r2').length,5);
+    assert.equal(report.config.avatar,true);
+    assert.equal((await manage(candidate,{action:'catalogue'})).status,403);
+    assert.equal((await manage(administrator,{action:'cleanup',confirm:true})).status,403);
+    // An abandoned reservation is moved only after destination verification.
+    failVerify=true;
+    await upload(other,{kind:'document',id:other,app:'',body:pdf+' abandoned'});
+    failVerify=false;
+    const abandoned=(await db.query("select * from jobs_private.candidate_media where candidate_id=$1 and state='pending'",[other])).rows[0];
+    await db.query("update jobs_private.candidate_media set created_at=now()-interval '2 days',lease_until=now()-interval '1 minute' where id=$1",[abandoned.id]);
+    failDelete=true;
+    const cleanup=await manage(owner,{action:'cleanup',confirm:true});
+    assert.equal(cleanup.status,200,await cleanup.clone().text());
+    assert.ok((await cleanup.json()).pending>0);
+    const queued=(await db.query("select * from jobs_private.media_cleanup_queue where source_id=$1",[abandoned.id])).rows[0];
+    assert.equal(queued.phase,'copied');
+    assert.ok(objects.has(abandoned.bucket+'/'+abandoned.object_path));
+    assert.ok(objects.has('garyjobs-r2-deletion/'+queued.deletion_key));
+    failDelete=false;
+    await db.query("update jobs_private.media_cleanup_queue set lease_until=now()-interval '1 minute' where id=$1",[queued.id]);
+    assert.equal((await manage(owner,{action:'cleanup',confirm:true})).status,200);
+    assert.equal(objects.has(abandoned.bucket+'/'+abandoned.object_path),false);
+    const done=(await db.query("select phase,mode from jobs_private.media_cleanup_queue where id=$1",[queued.id])).rows[0];
+    assert.deepEqual(done,{phase:'done',mode:'quarantine'});
+    await db.query("update jobs_private.media_cleanup_queue set expires_at=now()-interval '1 minute' where id=$1",[queued.id]);
+    assert.equal((await manage(owner,{action:'cleanup',confirm:true})).status,200);
+    assert.equal(objects.has('garyjobs-r2-deletion/'+queued.deletion_key),false);
+    // Shared physical buckets may contain another project's objects.
+    const ownOrphan='garyjobs-r2-jobs-media/jobs/staging-ref/cms/orphan',foreignOrphan='garyjobs-r2-jobs-media/jobs/production-ref/cms/orphan';
+    objects.set(ownOrphan,{bytes:png,type:'image/png'});objects.set(foreignOrphan,{bytes:png,type:'image/png'});
+    const scan=await manage(administrator,{action:'scan',bucket:'garyjobs-r2-jobs-media'});
+    assert.equal(scan.status,200,await scan.clone().text());assert.equal((await scan.json()).failed,undefined);
+    const review=await manage(administrator,{action:'catalogue',view:'review',bucket:'garyjobs-r2-jobs-media'});
+    const reviewRows=(await review.json()).items.filter(row=>row.status==='unregistered');
+    assert.equal(reviewRows.length,1);
+    assert.equal((await manage(administrator,{action:'quarantine_unregistered',bucket:'garyjobs-r2-jobs-media',id:reviewRows[0].id,confirm:true})).status,403);
+    const moved=await manage(owner,{action:'quarantine_unregistered',bucket:'garyjobs-r2-jobs-media',id:reviewRows[0].id,confirm:true});
+    assert.equal(moved.status,200,await moved.clone().text());assert.equal((await moved.json()).processed,1);
+    assert.equal(objects.has(ownOrphan),false);assert.equal(objects.has(foreignOrphan),true);
+    // CMS links in drafts and historical revisions protect explicit deletion.
+    await db.query("insert into public.jobs_cms_entries(kind,slug,data) values('employer','fixture-media-reference',$1)",[{logo_url:'https://example.test/jobs-media?image='+cm.id}]);
+    assert.equal((await manage(owner,{action:'cms_delete',id:cm.id,bucket:'garyjobs-r2-jobs-media',confirm:true})).status,409);
+    await db.query("delete from public.jobs_cms_entries where slug='fixture-media-reference'");
+    const eraseCms=await manage(owner,{action:'cms_delete',id:cm.id,bucket:'garyjobs-r2-jobs-media',confirm:true});
+    assert.equal(eraseCms.status,200,await eraseCms.clone().text());assert.equal((await eraseCms.json()).processed,1);
+    assert.equal((await unified(new Request('https://example.test/jobs-media?image='+cm.id))).status,404);
     await db.exec('set role authenticated');
     await assert.rejects(()=>db.query('select public.jobs_candidate_media_action($1,$2,$3)',[candidate,'list',{candidate_id:candidate}]),/permission denied/);
   }finally{await db.close();}

@@ -10,3 +10,6 @@ verify_jwt = false # The handler verifies the user with Auth before reserving an
 
 [functions.jobs-candidate-media]
 verify_jwt = true
+
+[functions.jobs-media]
+verify_jwt = false # Public CMS image reads; all private operations verify Auth or the cleanup key.

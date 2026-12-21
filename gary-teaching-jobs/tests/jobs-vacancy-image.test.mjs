@@ -284,3 +284,26 @@ test('R2 readiness verifies a successful PUT and reuses an acknowledged reservat
  actual=new Uint8Array([1,2,4]);
  assert.equal((await send()).status,502,'same-sized different bytes must fail verification');
 });
+
+test('abandoned R2 vacancy images go to quarantine; explicit forget continues direct deletion',async()=>{
+ const api='https://supabase.example.test',id='11000000-0000-4000-8000-000000000001';
+ const ref={provider:'r2',bucket:'garyjobs-r2-vacancy-images',key:id};
+ const claim={id,...ref,mime_type:'image/webp',size_bytes:3,object_id:null,version:null,etag:'opaque',claim_token:'12000000-0000-4000-8000-000000000001'};
+ let present=true,quarantined=0,removed=0,confirmed=0;
+ const handler=vacancyImageHandler({url:api,publishableKey:'fixture',serviceKey:'fixture',cleanupKey:'fixture',
+  storage:{async stat(){if(!present)throw new StorageOperationError('not_found');return {ref,sizeBytes:3,contentType:'image/webp',id:null,version:null,etag:'opaque'};},
+    async remove(){removed++;present=false;}},
+  quarantine:async asset=>{assert.equal(asset.delete_kind,'cleanup');quarantined++;present=false;return true;},
+  fetcher:async url=>{
+    if(url.endsWith('/jobs_vacancy_image_cleanup_claim_managed'))return Response.json([{...claim,delete_kind:'cleanup'}]);
+    if(url.endsWith('/jobs_vacancy_image_forget_managed'))return Response.json({...claim,delete_kind:'forget'});
+    if(url.endsWith('/jobs_vacancy_image_cleanup_allowed'))return Response.json(true);
+    if(url.endsWith('/jobs_vacancy_image_cleanup_finish_managed')){confirmed++;return Response.json(true);}
+    throw new Error('Unexpected RPC');
+  }});
+ const clean=await handler(new Request(api+'/?cleanup=1',{method:'POST',headers:{'x-jobs-cleanup-key':'fixture'}}));
+ assert.equal(clean.status,200);assert.equal(quarantined,1);assert.equal(removed,0);
+ present=true;
+ const forget=await handler(new Request(api+'/?forget='+id,{method:'POST',headers:{authorization:'Bearer fixture'}}));
+ assert.equal(forget.status,200);assert.equal(quarantined,1);assert.equal(removed,1);assert.equal(confirmed,2);
+});

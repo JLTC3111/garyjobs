@@ -32,6 +32,7 @@ test('a Jobs identity uses one private avatar in the Staff and Candidate portals
       callback(output.at(-1));
     };
     const db = {
+      rpc:async()=>({data:{avatar:false,cms:false}}),
       from(table) {
         assert.equal(table, 'jobs_avatar_profiles');
         return {select: () => ({in: async (column, ids) => {

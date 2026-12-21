@@ -30,7 +30,7 @@ function matchesStored(asset, info) {
     (!asset.object_id || info.id === asset.object_id) && (!asset.version || info.version === asset.version) && (!asset.etag || info.etag === asset.etag);
 }
 
-export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey, storage, previewStorage, r2Bucket, fetcher = fetch, prepareImage = storedVacancyImage}) {
+export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey, storage, previewStorage, r2Bucket, quarantine, fetcher = fetch, prepareImage = storedVacancyImage}) {
   const system = {apikey: serviceKey, authorization: `Bearer ${serviceKey}`};
   const rpc = (name, payload, headers = system) => fetcher(`${url}/rest/v1/rpc/jobs_vacancy_image_${name}`, {
     method: 'POST', headers: {...headers, 'content-type': 'application/json'}, body: JSON.stringify(payload),
@@ -180,11 +180,13 @@ export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey
       const allowed=await rpc('cleanup_allowed',claim);
       if(!allowed.ok||await allowed.json()!==true)return false;
       const present = await statOrMissing(asset.ref);
-      if (present) {
-        if (!matchesStored(asset, present)) return false;
-        // Even a failed DELETE response may represent a successful removal.
+      if (present && !matchesStored(asset,present)) return false;
+      if(asset.provider==='r2' && asset.delete_kind==='cleanup' && quarantine){
+        if(!await quarantine(asset)||await statOrMissing(asset.ref))return false;
+      }else if(present){
+        // Explicit forget remains a permanent deletion.
         await storage.remove(asset.ref).catch(() => null);
-        if (await statOrMissing(asset.ref)) return false;
+        if(await statOrMissing(asset.ref))return false;
       }
       const args = {...claim, p_provider:asset.provider, p_bucket:asset.bucket, p_key:asset.key};
       const finish = async () => {

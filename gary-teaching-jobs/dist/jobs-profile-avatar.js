@@ -1,6 +1,6 @@
-import {mountProfilePhoto, renderAvatar, saveProfilePhoto} from './profile-photo-editor.js';
+import {mountProfilePhoto, renderAvatar} from './profile-photo-editor.js';
 import {savedJobsAccountName} from './jobs-account-menu.js';
-import {downloadJobsAvatar, jobsAvatarChannel, readJobsAvatar} from './jobs-avatar.js';
+import {downloadJobsAvatar, jobsAvatarChannel, readJobsAvatar, saveJobsProfilePhoto} from './jobs-avatar.js';
 
 const copy = {
   avatarTitle: ['Profile photo', 'Ảnh hồ sơ'],
@@ -39,7 +39,7 @@ export function mountJobsProfileAvatar(dialog, {db, language, notify, onPhotoCha
       const current = await readJobsAvatar(db, id);
       return current.path ? {...current, blob: await downloadJobsAvatar(db, current.path)} : current;
     },
-    savePhoto: (owner, version, body) => saveProfilePhoto(db, 'jobs', owner, version, body),
+    savePhoto: (owner, version, body) => saveJobsProfilePhoto(db, owner, version, body),
     notify: key => notify(t(key)),
     onPhotoChange(url, current) { picture = url; reference = current; render(); onPhotoChange(url); },
     onCommit() { channel?.postMessage(null); },
