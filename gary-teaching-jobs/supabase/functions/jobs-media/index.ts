@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {AwsClient} from 'aws4fetch';
-import {createStorage} from '../_shared/storage/index.mjs';
+import {createStorage,createSupabaseAdapter} from '../_shared/storage/index.mjs';
 import {createR2Adapter} from '../_shared/storage/r2.mjs';
 import {jobsMediaHandler,jobsR2Buckets} from './handler.mjs';
 
@@ -14,7 +14,8 @@ const secretAccessKey=Deno.env.get('JOBS_CANDIDATE_R2_SECRET_ACCESS_KEY')??'';
 const r2=accountId&&accessKeyId&&secretAccessKey?createR2Adapter({accountId,
   signer:new AwsClient({accessKeyId,secretAccessKey,service:'s3',region:'auto',retries:0}),
   fetcher:input=>fetch(input,{signal:AbortSignal.timeout(15000)})}):undefined;
-const storage=createStorage({buckets:jobsR2Buckets.map(bucket=>({provider:'r2' as const,bucket,publicRead:false})),adapters:{r2}});
+const storage=createStorage({buckets:[...jobsR2Buckets.map(bucket=>({provider:'r2' as const,bucket,publicRead:false})),
+  {provider:'supabase' as const,bucket:'gary-jobs-profile-photos',publicRead:false}],adapters:{r2,supabase:createSupabaseAdapter(service)}});
 const rpc=async(name:string,args:Record<string,unknown>)=>{
  const {data,error}=await service.rpc(name,args);if(error)throw error;return data;
 };

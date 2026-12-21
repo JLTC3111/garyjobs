@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {crc32,deflateRawSync} from 'node:zlib';
 import {PGlite} from '@electric-sql/pglite';
 import {jobsMediaHandler} from '../supabase/functions/jobs-media/handler.mjs';
 import {imageBytes} from './helpers/jobs-avatar-webp.mjs';
 import {candidateMediaHandler} from '../supabase/functions/jobs-candidate-media/handler.mjs';
+import {validDocx,validPdf} from '../supabase/functions/_shared/jobs-media-validation.mjs';
 
 const candidate='70000000-0000-4000-8000-000000000001';
 const other='70000000-0000-4000-8000-000000000002';
@@ -13,8 +15,51 @@ const editor='70000000-0000-4000-8000-000000000004';
 const owner='70000000-0000-4000-8000-000000000005';
 const administrator='70000000-0000-4000-8000-000000000006';
 const application='80000000-0000-4000-8000-000000000001';
-const pdf='%PDF-1.7 fixture';
+function pdfFixture(label='fixture'){
+  let text=`%PDF-1.7\n% ${label}\n`;
+  const offsets=[0];
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>'];
+  for(const [index,value] of objects.entries()){
+    offsets.push(text.length);text+=`${index+1} 0 obj\n${value}\nendobj\n`;
+  }
+  const xref=text.length;
+  return text+`xref\n0 4\n0000000000 65535 f \n${offsets.slice(1).map(offset=>`${String(offset).padStart(10,'0')} 00000 n \n`).join('')}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+const pdf=pdfFixture();
 const migrations=(await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')).sort();
+
+function zipFixture(entries){
+  const local=[],central=[];
+  let offset=0;
+  for(const [name,text] of Object.entries(entries)){
+    const filename=Buffer.from(name),bytes=Buffer.from(text),compressed=deflateRawSync(bytes);
+    const header=Buffer.alloc(30),directory=Buffer.alloc(46),checksum=crc32(bytes);
+    header.writeUInt32LE(0x04034b50,0);header.writeUInt16LE(20,4);header.writeUInt16LE(8,8);
+    header.writeUInt32LE(checksum,14);header.writeUInt32LE(compressed.length,18);header.writeUInt32LE(bytes.length,22);header.writeUInt16LE(filename.length,26);
+    directory.writeUInt32LE(0x02014b50,0);directory.writeUInt16LE(20,4);directory.writeUInt16LE(20,6);directory.writeUInt16LE(8,10);
+    directory.writeUInt32LE(checksum,16);directory.writeUInt32LE(compressed.length,20);directory.writeUInt32LE(bytes.length,24);directory.writeUInt16LE(filename.length,28);directory.writeUInt32LE(offset,42);
+    local.push(header,filename,compressed);central.push(directory,filename);
+    offset+=header.length+filename.length+compressed.length;
+  }
+  const dir=Buffer.concat(central),end=Buffer.alloc(22),count=Object.keys(entries).length;
+  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(count,8);end.writeUInt16LE(count,10);end.writeUInt32LE(dir.length,12);end.writeUInt32LE(offset,16);
+  return Buffer.concat([...local,dir,end]);
+}
+
+test('private documents require a PDF trailer or actual OOXML package entries',async()=>{
+  const packageEntries={
+    '[Content_Types].xml':'<Types><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    '_rels/.rels':'<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/document.xml':'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>'
+  };
+  const docx=zipFixture(packageEntries);
+  assert.equal(await validDocx(docx),true);
+  assert.equal(await validDocx(docx.subarray(0,-1)),false);
+  assert.equal(await validDocx(zipFixture({'notes.txt':'A generic ZIP'})),false);
+  assert.equal(await validDocx(zipFixture({...packageEntries,'word/document.xml':'not a document'})),false);
+  assert.equal(validPdf(Buffer.from(pdf)),true);
+  assert.equal(validPdf(Buffer.from('%PDF-1.7\nunfinished')),false);
+});
 
 test('Jobs R2 media preserves private ownership, verified uploads, quarantine and explicit permanent deletion',async()=>{
   const db=new PGlite(),objects=new Map();
@@ -50,7 +95,11 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
       async list(bucket){
         return {cursor:null,items:[...objects].filter(([name])=>name.startsWith(bucket+'/')).map(([name,item])=>({key:name.slice(bucket.length+1),sizeBytes:item.bytes.length,etag:'fixture-etag',modifiedAt:'2020-01-01T00:00:00Z'}))};
       },
-      async remove(ref){if(failDelete)throw new Error('provider unavailable');objects.delete(key(ref));}
+      async remove(ref){
+        if(failDelete)throw new Error('provider unavailable');
+        objects.delete(key(ref));
+        if(ref.provider==='supabase')await db.query('delete from storage.objects where bucket_id=$1 and name=$2',[ref.bucket,ref.key]);
+      }
     };
     const handle=candidateMediaHandler({namespace:'staging-ref',storage,action:rpc,authenticate:async header=>header?.slice(7)||null});
     const post=(actor,body)=>handle(new Request('https://example.test/media',{method:'POST',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:JSON.stringify(body)}));
@@ -60,13 +109,15 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal((await upload(other)).status,403);
     assert.equal((await upload(editor)).status,403);
     assert.equal((await upload(candidate,{body:'not a PDF'})).status,400);
+    assert.equal((await upload(candidate,{body:'%PDF-1.7\ntruncated'})).status,400);
+    assert.equal((await upload(candidate,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',body:new Uint8Array([80,75,3,4,0,0])})).status,400);
     const first=await upload(candidate);assert.equal(first.status,200,await first.clone().text());
     const cv=await first.json();assert.equal(cv.state,'ready');assert.equal(objects.size,1);
     const retry=await upload(candidate);assert.equal(retry.status,200);assert.equal((await retry.json()).id,cv.id);assert.equal(objects.size,1);
     assert.equal((await db.query("select storage_provider from public.jobs_application_documents where candidate_media_id=$1",[cv.id])).rows[0].storage_provider,'r2');
     assert.equal((await post(other,{action:'read',id:cv.id})).status,403);
     assert.equal((await post(recruiter,{action:'read',id:cv.id})).status,200);
-    const document=await upload(recruiter,{kind:'document',app:'',body:pdf+' recruiter'});
+    const document=await upload(recruiter,{kind:'document',app:'',body:pdfFixture('recruiter')});
     assert.equal(document.status,200,await document.clone().text());
     const doc=await document.json();
     assert.equal((await post(candidate,{action:'delete',id:doc.id})).status,403,'candidate cannot delete recruiter files');
@@ -79,7 +130,9 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal(objects.size,1);
     assert.equal((await db.query('select count(*)::int n from public.jobs_application_documents where candidate_media_id=$1',[cv.id])).rows[0].n,0);
     // Image MIME validation, project isolation, and the newest private portrait.
-    const png=new Uint8Array([137,80,78,71,13,10,26,10,42]);
+    const truncatedPng=new Uint8Array([137,80,78,71,13,10,26,10,42]);
+    assert.equal((await upload(candidate,{kind:'portrait',app:'',type:'image/png',body:truncatedPng})).status,400);
+    const png=new Uint8Array(await readFile(new URL('../dist/assets/favicon-32.png',import.meta.url)));
     const image=await upload(candidate,{kind:'portrait',app:'',type:'image/png',body:png});
     assert.equal(image.status,200,await image.clone().text());
     const list=await post(recruiter,{action:'list',candidate_id:candidate});
@@ -90,14 +143,14 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     // Do not publish a document whose bytes fail read-back. Its reservation
     // survives and becomes retryable after the in-flight lease expires.
     failVerify=true;
-    const pending=await upload(candidate,{kind:'document',app:'',body:pdf+' interrupted'});
+    const pending=await upload(candidate,{kind:'document',app:'',body:pdfFixture('interrupted')});
     assert.equal(pending.status,503);
     const pendingRows=(await (await post(candidate,{action:'list',candidate_id:candidate})).json()).items.filter(row=>row.state==='pending');
     assert.equal(pendingRows.length,1);assert.equal(pendingRows[0].busy,true);
     assert.equal((await post(candidate,{action:'delete',id:pendingRows[0].id})).status,409);
     await db.query("update jobs_private.candidate_media set lease_until=now()-interval '1 minute' where id=$1",[pendingRows[0].id]);
     failVerify=false;
-    const recovered=await upload(candidate,{kind:'document',app:'',body:pdf+' interrupted'});
+    const recovered=await upload(candidate,{kind:'document',app:'',body:pdfFixture('interrupted')});
     assert.equal(recovered.status,200);assert.equal((await recovered.json()).id,pendingRows[0].id);
     // Jobs recruiters cannot bypass the existing staff-account visibility rule.
     await db.query("insert into public.jobs_candidates(id,full_name,email) values($1,'Staff candidate',$2)",[editor,editor+'@example.test']);
@@ -109,7 +162,7 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
       assert.match(name,/^[a-z_]+$/);
       await db.exec('set role service_role');
       try{
-        const result=await db.query('select public.'+name+'('+Object.keys(args).map((_,i)=>'$'+(i+1)).join(',')+') result',Object.values(args));
+        const result=await db.query('select public.'+name+'('+Object.keys(args).map((key,i)=>`${key}=>$${i+1}`).join(',')+') result',Object.values(args));
         return name==='jobs_media_cleanup_claim'?result.rows.map(row=>row.result):result.rows[0]?.result;
       }finally{await db.exec('reset role');}
     };
@@ -128,7 +181,30 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal((await (await cmsUpload(owner)).json()).id,cm.id);
     const served=await unified(new Request('https://example.test/jobs-media?image='+cm.id));
     assert.equal(served.status,200);assert.deepEqual(new Uint8Array(await served.arrayBuffer()),png);
-    const accountImage=await avatarUpload(candidate);assert.equal(accountImage.status,200,await accountImage.clone().text());
+    // Retire the previous Supabase photo, keep it on provider failure, and
+    // let the existing cleanup schedule retry without touching active photos.
+    const legacyId='91000000-0000-4000-8000-000000000001';
+    const otherLegacyId='91000000-0000-4000-8000-000000000002';
+    const legacyBucket='gary-jobs-profile-photos';
+    for(const [actor,id] of [[candidate,legacyId],[other,otherLegacyId]]){
+      const path=`${actor}/${id}.webp`;
+      await db.query("insert into jobs_private.jobs_avatar_uploads(id,user_id,state) values($1,$2,'active')",[id,actor]);
+      await db.query('insert into public.jobs_avatar_profiles(user_id,version,path) values($1,$2,$3)',[actor,id,path]);
+      await db.query('insert into storage.objects(bucket_id,name,user_metadata) values($1,$2,$3)',[legacyBucket,path,{profileAvatar:{app:'jobs',owner:actor,id}}]);
+      objects.set(legacyBucket+'/'+path,{bytes:imageBytes,type:'image/webp'});
+    }
+    failDelete=true;
+    const accountImage=await avatarUpload(candidate,legacyId);assert.equal(accountImage.status,200,await accountImage.clone().text());
+    const legacyKey=`${legacyBucket}/${candidate}/${legacyId}.webp`;
+    const activeLegacyKey=`${legacyBucket}/${other}/${otherLegacyId}.webp`;
+    assert.ok(objects.has(legacyKey));
+    assert.equal((await db.query('select state from jobs_private.jobs_avatar_uploads where id=$1',[legacyId])).rows[0].state,'deleting');
+    failDelete=false;
+    await db.query("update jobs_private.jobs_avatar_uploads set retry_at=now()-interval '1 minute' where id=$1",[legacyId]);
+    assert.equal((await manage(owner,{action:'cleanup',confirm:true})).status,200);
+    assert.equal(objects.has(legacyKey),false);
+    assert.ok(objects.has(activeLegacyKey));
+    assert.equal((await db.query('select count(*)::int n from jobs_private.jobs_avatar_uploads where id=$1',[legacyId])).rows[0].n,0);
     const avatar=await accountImage.json();
     assert.equal((await manage(other,{action:'avatar_read',path:avatar.path})).status,403);
     const avatarBytes=await manage(candidate,{action:'avatar_read',path:avatar.path});
@@ -150,7 +226,7 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal((await manage(administrator,{action:'cleanup',confirm:true})).status,403);
     // An abandoned reservation is moved only after destination verification.
     failVerify=true;
-    await upload(other,{kind:'document',id:other,app:'',body:pdf+' abandoned'});
+    await upload(other,{kind:'document',id:other,app:'',body:pdfFixture('abandoned')});
     failVerify=false;
     const abandoned=(await db.query("select * from jobs_private.candidate_media where candidate_id=$1 and state='pending'",[other])).rows[0];
     await db.query("update jobs_private.candidate_media set created_at=now()-interval '2 days',lease_until=now()-interval '1 minute' where id=$1",[abandoned.id]);

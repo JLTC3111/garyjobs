@@ -292,7 +292,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
   heading.textContent = t('Vacancy photos', 'Ảnh tin tuyển dụng');
   const hint = win.document.createElement('p');
   hint.className = 'cms-hint';
-  const photoHint = t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. JPG and PNG are saved as WebP at the same size. Describe each photo in at least one language. Crop to 16:9 keeps the original file. Choose a cover when there is more than one photo. Changes go live when you publish.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh JPG và PNG được lưu thành WebP với cùng kích thước. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Cắt 16:9 vẫn giữ tệp gốc. Chọn ảnh bìa khi có nhiều hơn một ảnh. Thay đổi hiển thị khi bạn xuất bản.');
+  const photoHint = t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. Photos are optimized before upload and stored as WebP. Describe each photo in at least one language. Cropping to 16:9 keeps the stored image. Choose a cover when there is more than one photo. Changes go live when you publish.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh được tối ưu trước khi tải lên và lưu dưới dạng WebP. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Cắt 16:9 vẫn giữ ảnh đã lưu. Chọn ảnh bìa khi có nhiều hơn một ảnh. Thay đổi hiển thị khi bạn xuất bản.');
   hint.textContent = editable && !record.id
     ? `${t('The vacancy will be saved as a draft before the first upload.', 'Tin tuyển dụng sẽ được lưu thành bản nháp trước lần tải ảnh đầu tiên.')} ${photoHint}`
     : photoHint;

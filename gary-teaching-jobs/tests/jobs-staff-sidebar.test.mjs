@@ -200,7 +200,7 @@ test('sidebar preferences and nested groups persist without changing editor pref
   assert.equal(employer.tabIndex,-1);
   key(head,'ArrowDown');assert.equal(h.doc.activeElement.closest('[data-jobs-nav-group]').dataset.jobsNavGroup,'knowledge');
   head.focus();key(head,'ArrowRight');key(head,'ArrowDown');assert.equal(h.doc.activeElement,employer);
-  key(employer,'End');assert.equal(h.doc.activeElement,navigation(h,'media'));
+  key(employer,'End');assert.equal(h.doc.activeElement,h.doc.querySelector('[data-view="storage"]'));
   head.click();resizeKey(h,'Home');await h.click('[data-jobs-sidebar-toggle]');h.sidebar.destroy();
   const sidebar=mountJobsStaffSidebar(h.doc);assert.equal(sidebar.getState().width,216);assert.equal(sidebar.getState().collapsed,true);assert.equal(sidebar.getState().groups.directory,false);assert.equal(group.dataset.open,'true','collapsed rail keeps every labelled icon route reachable');await h.click('[data-jobs-sidebar-toggle]');assert.equal(group.dataset.open,'false','expanding restores the preferred closed group');
   h.w.innerWidth=390;h.w.innerHeight=844;h.w.dispatchEvent(new h.w.Event('resize'));

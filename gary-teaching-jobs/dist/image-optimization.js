@@ -1,6 +1,6 @@
 // This module is also shipped with Visa and Jobs so each app can deploy independently.
 export const propertyPhoto = {targetBytes:240_000, maxBytes:500_000, maxEdge:1920, minEdge:1280};
-export const editorialPhoto = {targetBytes:300_000, maxBytes:650_000, maxEdge:2400, minEdge:1600, keepProtectedResolution:true};
+export const editorialPhoto = {targetBytes:300_000, maxBytes:650_000, maxEdge:2400, minEdge:1600, keepProtectedResolution:true, stripSourceMetadata:true};
 const qualities = [0.86, 0.78, 0.72];
 const extensions = {'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'image/avif':'avif'};
 export const imageTypes = Object.keys(extensions);
@@ -250,6 +250,8 @@ export async function optimizeImage(file, profile, options = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const source = imageDetails(bytes);
   if (!source || !types.includes(source.type) || stillOnly && source.animated) throw imageError('IMAGE_TYPE');
+  const stripMetadata = profile.stripSourceMetadata === true && !source.animated;
+  const needsMetadataRemoval = stripMetadata && Boolean(source.protectedMetadata || source.metadata?.length || source.density || source.hasExif);
   const allowedPixels = (width,height) => width > 0 && height > 0 &&
     width <= 12000 && height <= 12000 && width * height <= 32_000_000;
   if (source.width !== undefined && !allowedPixels(source.width,source.height)) throw imageError('IMAGE_PIXELS');
@@ -261,8 +263,8 @@ export async function optimizeImage(file, profile, options = {}) {
     if (!allowedPixels(width,height)) throw imageError('IMAGE_PIXELS');
     const result = (body,w,h) => ({body,contentType:body.type,extension:extensions[body.type],width:w,height:h});
     const withinResolution = Math.max(width,height) <= profile.maxEdge;
-    if (original.size <= profile.targetBytes && withinResolution) return result(original,width,height);
-    if (source.protectedMetadata || source.animated) {
+    if (original.size <= profile.targetBytes && withinResolution && !needsMetadataRemoval) return result(original,width,height);
+    if (source.protectedMetadata && !stripMetadata || source.animated) {
       if (original.size <= profile.maxBytes && (withinResolution || profile.keepProtectedResolution)) return result(original,width,height);
       throw imageError('IMAGE_METADATA');
     }
@@ -272,10 +274,12 @@ export async function optimizeImage(file, profile, options = {}) {
     };
     const render = canvasFor(win,1,1);
     const sample = canvasFor(win,64,64);
-    const sourceSample = snapshot(sample,image);
-    const format = source.metadata?.length ? 'image/jpeg' : 'image/webp';
+    const sourceSample = stripMetadata ? null : snapshot(sample,image);
+    const format = !stripMetadata && source.metadata?.length ? 'image/jpeg' : 'image/webp';
     let fallback = null;
     const edges = new Set([profile.maxEdge, Math.round((profile.maxEdge+profile.minEdge)/2), profile.minEdge]);
+    if (stripMetadata) for (const edge of [1280,1024,768]) if (edge < profile.minEdge) edges.add(edge);
+    const encodingQualities = stripMetadata ? [...qualities,0.64,0.56,0.48,0.40] : qualities;
     const tried = new Set();
     for (const edge of edges) {
       const [w,h] = dimensions(width,height,edge);
@@ -286,24 +290,25 @@ export async function optimizeImage(file, profile, options = {}) {
       const context = render.getContext('2d',{colorSpace:'srgb'});
       context.imageSmoothingQuality = 'high';
       context.drawImage(image,0,0,w,h);
-      for (const quality of qualities) {
+      const reference = stripMetadata ? snapshot(sample,render) : sourceSample;
+      for (const quality of encodingQualities) {
         signal?.throwIfAborted();
         let body = await encode(render,format,quality);
         if (format==='image/webp' && body?.type!=='image/webp') {
           body = await encode(render,source.alpha ? 'image/png' : 'image/jpeg',quality);
         }
-        if (!body?.size || !types.includes(body.type) || source.metadata?.length && body.type !== 'image/jpeg') continue;
-        if (source.metadata?.length) {
+        if (!body?.size || !types.includes(body.type) || !stripMetadata && source.metadata?.length && body.type !== 'image/jpeg') continue;
+        if (!stripMetadata && source.metadata?.length) {
           body = new win.Blob([body.slice(0,2),...jpegMetadata(bytes,source.metadata,w,h),body.slice(2)],{type:'image/jpeg'});
         }
-        if (source.density) {
+        if (!stripMetadata && source.density) {
           if (body.type !== 'image/webp') continue;
           body = new win.Blob([webpWithDensity(new Uint8Array(await body.arrayBuffer()),source.density)],{type:'image/webp'});
         }
-        if (body.size > profile.maxBytes || withinResolution && body.size >= original.size) continue;
+        if (body.size > profile.maxBytes || withinResolution && body.size >= original.size && !needsMetadataRemoval) continue;
         const check = await decode(body,win);
         try {
-          if (check.width !== w || check.height !== h || imagePixelError(sourceSample,snapshot(sample,check.image)) > 15) continue;
+          if (check.width !== w || check.height !== h || imagePixelError(reference,snapshot(sample,check.image)) > 15) continue;
           if (body.size <= profile.targetBytes) return sized(body,w,h);
           fallback ??= {body,w,h};
         } finally {
@@ -312,7 +317,7 @@ export async function optimizeImage(file, profile, options = {}) {
       }
     }
     if (fallback) return sized(fallback.body,fallback.w,fallback.h);
-    if (withinResolution && original.size <= profile.maxBytes) return sized(original,width,height);
+    if (withinResolution && original.size <= profile.maxBytes && !needsMetadataRemoval) return sized(original,width,height);
     throw imageError('IMAGE_QUALITY');
   } finally {
     decoded.release();

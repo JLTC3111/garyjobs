@@ -1,10 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {crc32} from 'node:zlib';
 import {inspectImage, maxImageBytes, storedVacancyImage} from '../supabase/functions/jobs-vacancy-image/image.mjs';
 import {vacancyImageHandler} from '../supabase/functions/jobs-vacancy-image/handler.mjs';
 import {StorageOperationError} from '../supabase/functions/_shared/storage/index.mjs';
 import {previewVacancyImage,uploadVacancyImage} from '../dist/jobs-vacancy-image.js';
+import {editorialPhoto,imageDetails,optimizeImage} from '../dist/image-optimization.js';
+import {imageBytes} from './helpers/jobs-avatar-webp.mjs';
+
+test('metadata-heavy PNG is re-encoded rather than rejected at the photo size limit',async()=>{
+ const png=await readFile(new URL('../dist/assets/favicon-32.png',import.meta.url));
+ const metadata=Buffer.concat([Buffer.from('Description\0'),Buffer.alloc(700000,65)]);
+ const chunk=Buffer.alloc(metadata.length+12);
+ chunk.writeUInt32BE(metadata.length,0);chunk.write('tEXt',4);metadata.copy(chunk,8);
+ chunk.writeUInt32BE(crc32(chunk.subarray(4,chunk.length-4)),chunk.length-4);
+ const original=Buffer.concat([png.subarray(0,png.length-12),chunk,png.subarray(png.length-12)]);
+ assert.equal(imageDetails(original).protectedMetadata,true);
+ assert.ok(original.length>editorialPhoto.maxBytes);
+ let encodes=0;
+ const win={Blob,createImageBitmap:async()=>({width:32,height:32,close(){}}),document:{createElement(){
+   const canvas={width:0,height:0,getContext(){return {clearRect(){},drawImage(){},getImageData(){return {data:new Uint8ClampedArray(canvas.width*canvas.height*4)};}};},
+     toBlob(callback,type){encodes++;assert.equal(type,'image/webp');callback(new Blob([imageBytes],{type}));}};
+   return canvas;
+ }}};
+ const result=await optimizeImage(new File([original],'protected.png',{type:'image/png'}),editorialPhoto,{win,stillOnly:true});
+ assert.ok(encodes>0);
+ assert.equal(result.contentType,'image/webp');
+ assert.equal(imageDetails(new Uint8Array(await result.body.arrayBuffer())).protectedMetadata,false);
+ assert.ok(result.body.size<editorialPhoto.maxBytes);
+});
 
 test('browser upload uses verified image bytes and stops if the account changes during optimization',async t=>{
  const png=await readFile(new URL('../dist/assets/favicon-32.png',import.meta.url));

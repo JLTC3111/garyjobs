@@ -2,6 +2,7 @@ import {storageRef} from '../_shared/storage/index.mjs';
 import {boundedMediaBytes,mediaHash,uploadVerifiedMedia,settleMediaQueue} from '../_shared/media-quarantine.mjs';
 import {scanVacancyInventory} from '../jobs-vacancy-image/inventory.mjs';
 import {normalizeProfileWebp} from '../_shared/jobs-profile-webp.mjs';
+import {inspectStillImage,validAvif} from '../_shared/jobs-media-validation.mjs';
 
 export const jobsR2Buckets=['garyjobs-r2-vacancy-images','garyjobs-r2-candidate-cvs','garyjobs-r2-profile-photos','garyjobs-r2-jobs-media','garyjobs-r2-deletion'];
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,HEAD,POST,PUT,OPTIONS',
@@ -11,11 +12,7 @@ const json=(body,status=200)=>Response.json(body,{status,headers:cors});
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const readText=(request,header)=>decodeURIComponent(request.headers.get(header)||'');
 function validImage(bytes,type){
-  if(type==='image/jpeg')return bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
-  if(type==='image/png')return [137,80,78,71,13,10,26,10].every((byte,i)=>bytes[i]===byte);
-  if(type==='image/webp')return String.fromCharCode(...bytes.subarray(0,4))==='RIFF'&&String.fromCharCode(...bytes.subarray(8,12))==='WEBP';
-  if(type==='image/avif')return String.fromCharCode(...bytes.subarray(4,8))==='ftyp'&&['avif','avis'].includes(String.fromCharCode(...bytes.subarray(8,12)));
-  return false;
+  return type==='image/avif'?validAvif(bytes):Boolean(inspectStillImage(bytes,type,{maxBytes:8*1024*1024,stillOnly:false}));
 }
 
 export function jobsMediaHandler({namespace,storage,authenticate,role,rpc,cleanupKey}){
@@ -28,6 +25,23 @@ export function jobsMediaHandler({namespace,storage,authenticate,role,rpc,cleanu
   };
   const uploadAction=(actor,action,data)=>rpc('jobs_media_upload_action',{p_actor:actor,p_action:action,p_data:data});
   const complete=(id,action)=>rpc('jobs_media_cleanup_finish',{p_id:id,p_action:action});
+  async function cleanLegacyAvatars(owner){
+    // Reuse the legacy worker's ownership-checked claims and deletion fence.
+    const claims=await rpc('jobs_avatar_maintenance',{p_action:'claim',p_owner:owner});
+    if(!Array.isArray(claims)||claims.length>8)throw new Error('invalid_avatar_claim');
+    let processed=0;
+    for(const claim of claims){
+      const [userId,file]=String(claim.path).split('/');
+      if(!uuid.test(claim.id)||!uuid.test(claim.cleanup_token)||!uuid.test(userId)||file!==claim.id+'.webp'
+        ||claim.path!==`${userId}/${file}`||owner&&userId!==owner||typeof claim.remove_object!=='boolean')continue;
+      try{
+        if(claim.remove_object)await storage.remove(storageRef('supabase','gary-jobs-profile-photos',claim.path)).catch(()=>{});
+        // The RPC confirms Storage metadata is absent before deleting the claim.
+        if(await rpc('jobs_avatar_maintenance',{p_action:'finish',p_id:claim.id,p_token:claim.cleanup_token}))processed++;
+      }catch{/* A failed claim becomes retryable after its existing lease. */}
+    }
+    return {processed,pending:claims.length-processed};
+  }
   async function clean(owner=null){
     const claims=await rpc('jobs_media_cleanup_claim',{p_namespace:namespace,p_owner:owner});
     let processed=0;
@@ -40,7 +54,8 @@ export function jobsMediaHandler({namespace,storage,authenticate,role,rpc,cleanu
         else await complete(queue.id,'retry');
       }catch{await complete(queue.id,'retry').catch(()=>{});}
     }
-    return {processed,pending:claims.length-processed};
+    const legacy=await cleanLegacyAvatars(owner);
+    return {processed:processed+legacy.processed,pending:claims.length-processed+legacy.pending};
   }
   return async request=>{
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});

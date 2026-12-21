@@ -1,14 +1,14 @@
 import {storageRef} from '../_shared/storage/index.mjs';
+import {inspectStillImage,validPdf,validDocx} from '../_shared/jobs-media-validation.mjs';
 
 const maxBytes = 10 * 1024 * 1024;
 const types = {
-  'application/pdf': bytes => starts(bytes, [37,80,68,70,45]),
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': bytes => starts(bytes, [80,75,3,4]),
-  'image/jpeg': bytes => starts(bytes, [255,216,255]),
-  'image/png': bytes => starts(bytes, [137,80,78,71,13,10,26,10]),
-  'image/webp': bytes => starts(bytes,[82,73,70,70]) && starts(bytes.subarray(8),[87,69,66,80])
+  'application/pdf': validPdf,
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': validDocx,
+  'image/jpeg': bytes => Boolean(inspectStillImage(bytes,'image/jpeg')),
+  'image/png': bytes => Boolean(inspectStillImage(bytes,'image/png',{stillOnly:false})),
+  'image/webp': bytes => Boolean(inspectStillImage(bytes,'image/webp',{stillOnly:false}))
 };
-const starts = (bytes, signature) => signature.every((value,index) => bytes[index] === value);
 const cors = {
   'Access-Control-Allow-Origin':'*',
   'Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type,x-jobs-media-kind,x-jobs-candidate-id,x-jobs-application-id,x-jobs-file-name',
@@ -66,7 +66,7 @@ export function candidateMediaHandler({authenticate, action, storage, namespace}
           || kind==='portrait'&&!mime.startsWith('image/') || kind==='cv'&&mime.startsWith('image/'))
           return response({error:'jobs.media_invalid'},400);
         const bytes=await boundedBytes(request);
-        if(!types[mime](bytes))return response({error:'jobs.media_invalid'},400);
+        if(!await types[mime](bytes))return response({error:'jobs.media_invalid'},400);
         const fingerprint=await hash(bytes);
         const row=await call('reserve',{
           candidate_id:request.headers.get('x-jobs-candidate-id'),
