@@ -10,7 +10,7 @@ import {mountJobsProfileAvatar} from '../dist/jobs-profile-avatar.js';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const candidate={id:'10000000-0000-4000-8000-000000000001',email:'candidate@example.test'};
-async function portal({access,view,user=candidate,caps={},getUser,getCapabilities,fastTimeout=false,query='',hash='',emitOnSignIn=false}={}){
+async function portal({access,view,user=candidate,caps={},getUser,getCapabilities,fastTimeout=false,query='',hash='',emitOnSignIn=false,recoveryAccess=null,verifyRecoveryError=null}={}){
  const url=new URL('https://jobs.garyhome.vn/portal.html');
  url.search=query;url.hash=hash;
  if(access)url.searchParams.set('access',access);
@@ -18,7 +18,8 @@ async function portal({access,view,user=candidate,caps={},getUser,getCapabilitie
  const dom=new JSDOM(await readFile(new URL('../dist/portal.html',import.meta.url),'utf8'),{url:url.href,runScripts:'outside-only',pretendToBeVisual:true});
   bindFeedbackDom(dom.window);
 
- const w=dom.window,calls={cms:0,destroy:0,applications:0,applicationOptions:[],rpc:[],users:0,signIns:[],registrations:[]};
+ const w=dom.window,calls={cms:0,destroy:0,applications:0,applicationOptions:[],rpc:[],users:0,signIns:[],registrations:[],verifications:[],passwordUpdates:[]};
+ if(recoveryAccess)w.localStorage.setItem('gary-jobs-recovery-access',recoveryAccess);
  Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia});
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
@@ -41,6 +42,8 @@ async function portal({access,view,user=candidate,caps={},getUser,getCapabilitie
    getUser:async()=>{calls.users++;return getUser?getUser(calls.users,currentUser):{data:{user:currentUser}};},
    signInWithPassword:async credentials=>{calls.signIns.push(credentials);currentUser=candidate;if(emitOnSignIn)authListener?.('SIGNED_IN',{user:currentUser});return {data:{user:currentUser}};},
    signUp:async credentials=>{calls.registrations.push(credentials);return {data:{}};},
+   verifyOtp:async params=>{calls.verifications.push(params);if(verifyRecoveryError)return {error:verifyRecoveryError};currentUser=candidate;const session={user:currentUser};authListener?.('PASSWORD_RECOVERY',session);return {data:{session,user:currentUser}};},
+   updateUser:async params=>{calls.passwordUpdates.push(params);return {data:{user:currentUser}};},
    signOut:async()=>{currentUser=null;authListener?.('SIGNED_OUT',null);return {data:{}};},
    onAuthStateChange:callback=>{authListener=callback;return {data:{subscription:{unsubscribe(){}}}};},
   },
@@ -392,5 +395,51 @@ test('password visibility uses one accessible control and preserves the typed pa
   assert.equal(toggle.getAttribute('aria-pressed'),'false');
   assert.equal(password.value,'fixture-password');
   assert.equal(h.calls.signIns.length,0);
+ }finally{h.dom.window.close();}
+});
+
+
+test('shared token-hash recovery links require a user confirmation and open the new-password form',async()=>{
+ const h=await portal({user:null,hash:'#token_hash=fixture-recovery-token&type=recovery',recoveryAccess:'staff',caps:{read:true,recruit:true,role:'admin'}});
+ try{
+  await h.settle();
+  const doc=h.w.document;
+  assert.match(doc.querySelector('#auth-panel').textContent,/Reset your password/);
+  assert.equal(h.calls.verifications.length,0,'opening a link does not consume its token');
+  assert.doesNotMatch(h.w.location.href,/fixture-recovery-token|token_hash/);
+  doc.querySelector('[data-action=verify-recovery]').click();
+  await h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.verifications)),[{token_hash:'fixture-recovery-token',type:'recovery'}]);
+  assert.match(doc.querySelector('#auth-panel h1').textContent,/Set your new password/);
+  assert.equal(doc.querySelector('#auth-form [name=password]').autocomplete,'new-password');
+  assert.equal(doc.querySelector('#auth-form [name=email]'),null);
+  assert.equal(doc.querySelector('#portal-access [data-access=staff]').getAttribute('aria-current'),'page');
+  assert.equal(h.calls.cms,0);
+  const form=doc.querySelector('#auth-form');
+  form.elements.password.value='fixture-new-password';
+  form.dispatchEvent(new h.w.Event('submit',{bubbles:true,cancelable:true}));await h.settle();
+  assert.equal(h.calls.passwordUpdates.length,1);
+  assert.equal(h.calls.cms,1);
+  assert.equal(h.w.localStorage.getItem('gary-jobs-recovery-access'),null);
+ }finally{h.dom.window.close();}
+});
+
+test('invalid recovery tokens return an explicit expired-link message without opening a workspace',async()=>{
+ const h=await portal({user:null,hash:'#token_hash=expired-fixture&type=recovery',verifyRecoveryError:{status:403,code:'otp_expired'}});
+ try{
+  await h.settle();h.w.document.querySelector('[data-action=verify-recovery]').click();await h.settle();
+  assert.match(h.w.document.querySelector('#portal-status').textContent,/invalid or expired/);
+  assert.ok(h.w.document.querySelector('[data-action=reset]'));
+  assert.equal(h.calls.cms,0);assert.equal(h.calls.passwordUpdates.length,0);
+ }finally{h.dom.window.close();}
+});
+
+test('unconsumed PKCE redirect codes are cleared and explain browser verification failure',async()=>{
+ const h=await portal({user:null,query:'code=fixture-code',recoveryAccess:'staff'});
+ try{
+  await h.settle();
+  assert.equal(new URL(h.w.location.href).searchParams.has('code'),false);
+  assert.match(h.w.document.querySelector('#portal-status').textContent,/could not be verified in this browser/);
+  assert.match(h.w.document.querySelector('#auth-panel h1').textContent,/Staff sign in/);
  }finally{h.dom.window.close();}
 });

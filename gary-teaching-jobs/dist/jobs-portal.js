@@ -42,13 +42,39 @@ const accessFromUrl=url=>url.searchParams.get('access')==='staff'||(!url.searchP
 let language=locale(),user=null,caps={},view=new URL(location.href).searchParams.get('view')||'',access=accessFromUrl(new URL(location.href)),page=1,selected=null,cms=null,staffPage=null,recovery=false,roster=[],generation=0,loading=true,capabilityError=false;
 let currentViewUrl=location.href, staffCollection=collectionFromUrl(new URL(location.href));
 let talentPage=null,vacancyOrder=null,vacancyStorage=null;
+const recoveryAccessKey='gary-jobs-recovery-access';
+const initialAuthUrl=new URL(location.href);
+const initialAuthHash=new URLSearchParams(initialAuthUrl.hash.slice(1));
+const recoveryLinkType=initialAuthUrl.searchParams.get('type')||initialAuthHash.get('type');
+let recoveryVerifying=false;
+let pendingRecoveryToken=recoveryLinkType==='recovery'?(initialAuthUrl.searchParams.get('token_hash')||initialAuthHash.get('token_hash')):null;
+const initialAuthCode=initialAuthUrl.searchParams.has('code');
+const initialAuthError=initialAuthUrl.searchParams.get('error_code')||initialAuthHash.get('error_code');
+if(pendingRecoveryToken||initialAuthCode||initialAuthError){
+ try{
+  const requested=localStorage.getItem(recoveryAccessKey);
+  if(!initialAuthUrl.searchParams.has('access')&&['staff','candidate'].includes(requested))access=requested;
+ }catch{}
+}
+function clearAuthLinkParameters(){
+ const url=new URL(location.href),hash=new URLSearchParams(url.hash.slice(1));
+ const fields=['token_hash','type','code','error','error_code','error_description','sb'];
+ for(const field of fields)url.searchParams.delete(field);
+ if(hash.has('token_hash')||hash.has('error_code')||hash.has('error')){
+  for(const field of fields)hash.delete(field);
+  url.hash=hash.toString();
+ }
+ if(url.href!==location.href)history.replaceState({},'',url);
+ currentViewUrl=url.href;
+}
+if(pendingRecoveryToken)clearAuthLinkParameters();
 const t=(en,vi)=>language==='vi'?vi:en;
 const stageLabel=s=>STAGE_LABELS[s]?.[language==='vi'?1:0]||s;
 function success(message){return showActionToast(document,message,{language});}
 function status(message,error=false,retry=false){$('#portal-status').innerHTML=message?`<div class="jobs-alert ${error?'error':''}"><p>${esc(message)}</p>${retry?`<button id="portal-retry" type="button" data-action="retry">${t('Try again','Thử lại')}</button>`:''}</div>`:'';}
 function renderChrome(){
  document.documentElement.lang=language;
- document.body.dataset.jobsStaff=String(!!user&&access==='staff'&&!loading&&!recovery&&(caps.read||caps.recruit));
+ document.body.dataset.jobsStaff=String(!!user&&access==='staff'&&!loading&&!recovery&&!pendingRecoveryToken&&(caps.read||caps.recruit));
  document.title=`${access==='staff'?t('Staff portal','Cổng nhân viên'):t('Candidate portal','Cổng ứng viên')} | Vietnam English Teaching Jobs`;
  $('.skip-link').textContent=t('Skip to content','Chuyển đến nội dung');
  updateLanguageSwitch(language);
@@ -65,7 +91,7 @@ function renderChrome(){
   else button.removeAttribute('aria-current');
  }
  $('#portal-loading').textContent=t('Checking your session…','Đang kiểm tra phiên đăng nhập…');$('#portal-loading').hidden=!loading;
- $('#auth-panel').hidden=loading||!!user&&!recovery;$('#signed-panel').hidden=loading||!user||recovery;
+ $('#auth-panel').hidden=loading||!!user&&!recovery&&!pendingRecoveryToken;$('#signed-panel').hidden=loading||!user||recovery||!!pendingRecoveryToken;
  $('#account-summary').textContent=user?`${t('Signed in as','Đã đăng nhập bằng')} ${user.email||''} · ${access==='staff'?t('Staff portal','Cổng nhân viên'):t('Candidate portal','Cổng ứng viên')}`:'';
  $('#workspace-nav').setAttribute('aria-label',t('Workspace','Không gian làm việc'));
  document.dispatchEvent(new CustomEvent('jobs:staff-navigation'));
@@ -79,11 +105,15 @@ async function guarded(task){const g=generation;try{return await task();}catch(e
 function renderAuth(preserveForm=false){
  const previous=preserveForm?$('#auth-form'):null;
  const draft=previous?{email:previous.elements.email?.value,password:previous.elements.password?.value}:null;
- $('#auth-panel').hidden=loading||!!user&&!recovery;
+ $('#auth-panel').hidden=loading||!!user&&!recovery&&!pendingRecoveryToken;
+ if(!loading&&pendingRecoveryToken){
+  $('#auth-panel').innerHTML=`<div class="jobs-auth-card"><h1>${t('Reset your password','Đặt lại mật khẩu')}</h1><p>${t('Confirm this email link to verify your request and choose a new password.','Xác nhận liên kết email để xác minh yêu cầu và chọn mật khẩu mới.')}</p><button class="primary" type="button" data-action="verify-recovery"${recoveryVerifying?' disabled':''}>${t('Continue to set password','Tiếp tục đặt mật khẩu')}</button></div>`;
+  return;
+ }
  if(user&&!recovery){$('#auth-panel').replaceChildren();return;}
  if(loading)return;
  const staff=access==='staff';
- $('#auth-panel').innerHTML=`<div class="jobs-auth-card"><p class="jobs-meta">${staff?t('FOR ASSIGNED TEAM MEMBERS','DÀNH CHO NHÂN VIÊN ĐƯỢC CẤP QUYỀN'):t('YOUR TEACHING JOURNEY','HÀNH TRÌNH GIẢNG DẠY CỦA BẠN')}</p><h1>${recovery?t('Set your new password','Đặt mật khẩu mới'):staff?t('Staff sign in','Đăng nhập nhân viên'):t('Candidate sign in','Đăng nhập ứng viên')}</h1><p>${staff?t('Use your existing Gary account to open your assigned Jobs content or recruitment workspace.','Dùng tài khoản Gary hiện có để mở không gian nội dung hoặc tuyển dụng Jobs được cấp quyền.'):t('Submit applications, keep your receipts and follow your recruitment progress.','Nộp hồ sơ, lưu mã tiếp nhận và theo dõi tiến độ tuyển dụng.')}</p><form id="auth-form">${!recovery?`<label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>`:''}<div class="jobs-password-control"><label for="jobs-auth-password">${t('Password','Mật khẩu')}</label><div class="jobs-password-field"><input id="jobs-auth-password" name="password" type="password" autocomplete="${recovery?'new-password':'current-password'}" ${recovery?'minlength="12"':''} maxlength="128" required><button type="button" class="jobs-password-toggle" data-action="password-visibility" aria-controls="jobs-auth-password" aria-pressed="false" aria-label="${t('Show password','Hiện mật khẩu')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="jobs-password-slash" d="m3 3 18 18"/></svg></button></div></div><div class="jobs-row-actions"><button type="submit" class="primary"${recovery?' data-button-variant="save"':''}>${recovery?t('Save password','Lưu mật khẩu'):staff?t('Sign in to staff portal','Đăng nhập cổng nhân viên'):t('Sign in','Đăng nhập')}</button>${!recovery?`${!staff?`<button type="button" data-action="register">${t('Create candidate account','Tạo tài khoản ứng viên')}</button>`:''}<button type="button" data-action="reset">${t('Forgot password','Quên mật khẩu')}</button>`:''}</div></form><p class="jobs-meta">${staff?t('Ask a Jobs administrator to use Staff Management to assign content or recruitment access. New administrator access requires the Jobs owner. Home/Visa roles and candidate registration do not grant Jobs staff access.','Nhờ quản trị viên Jobs cấp quyền nội dung hoặc tuyển dụng trong Quản lý nhân viên. Quyền quản trị mới cần chủ sở hữu Jobs cấp. Quyền Home/Visa và đăng ký ứng viên không cấp quyền nhân viên Jobs.'):t('New accounts must confirm their email before applying. Already part of the team? Choose Staff portal above.','Tài khoản mới cần xác minh email trước khi ứng tuyển. Nếu là nhân viên, hãy chọn Cổng nhân viên ở trên.')}</p></div>`;
+ $('#auth-panel').innerHTML=`<div class="jobs-auth-card"><p class="jobs-meta">${staff?t('FOR ASSIGNED TEAM MEMBERS','DÀNH CHO NHÂN VIÊN ĐƯỢC CẤP QUYỀN'):t('YOUR TEACHING JOURNEY','HÀNH TRÌNH GIẢNG DẠY CỦA BẠN')}</p><h1>${recovery?t('Set your new password','Đặt mật khẩu mới'):staff?t('Staff sign in','Đăng nhập nhân viên'):t('Candidate sign in','Đăng nhập ứng viên')}</h1><p>${recovery?t('Choose a new password of at least 12 characters.','Chọn mật khẩu mới có ít nhất 12 ký tự.'):staff?t('Use your existing Gary account to open your assigned Jobs content or recruitment workspace.','Dùng tài khoản Gary hiện có để mở không gian nội dung hoặc tuyển dụng Jobs được cấp quyền.'):t('Submit applications, keep your receipts and follow your recruitment progress.','Nộp hồ sơ, lưu mã tiếp nhận và theo dõi tiến độ tuyển dụng.')}</p><form id="auth-form">${!recovery?`<label>Email<input name="email" type="email" autocomplete="username" required maxlength="254"></label>`:''}<div class="jobs-password-control"><label for="jobs-auth-password">${recovery?t('New password','Mật khẩu mới'):t('Password','Mật khẩu')}</label><div class="jobs-password-field"><input id="jobs-auth-password" name="password" type="password" autocomplete="${recovery?'new-password':'current-password'}" ${recovery?'minlength="12"':''} maxlength="128" required><button type="button" class="jobs-password-toggle" data-action="password-visibility" aria-controls="jobs-auth-password" aria-pressed="false" aria-label="${t('Show password','Hiện mật khẩu')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="jobs-password-slash" d="m3 3 18 18"/></svg></button></div></div><div class="jobs-row-actions"><button type="submit" class="primary"${recovery?' data-button-variant="save"':''}>${recovery?t('Save password','Lưu mật khẩu'):staff?t('Sign in to staff portal','Đăng nhập cổng nhân viên'):t('Sign in','Đăng nhập')}</button>${!recovery?`${!staff?`<button type="button" data-action="register">${t('Create candidate account','Tạo tài khoản ứng viên')}</button>`:''}<button type="button" data-action="reset">${t('Forgot password','Quên mật khẩu')}</button>`:''}</div></form><p class="jobs-meta">${recovery?t('You can sign in with this password after saving.','Bạn có thể đăng nhập bằng mật khẩu này sau khi lưu.'):staff?t('Ask a Jobs administrator to use Staff Management to assign content or recruitment access. New administrator access requires the Jobs owner. Home/Visa roles and candidate registration do not grant Jobs staff access.','Nhờ quản trị viên Jobs cấp quyền nội dung hoặc tuyển dụng trong Quản lý nhân viên. Quyền quản trị mới cần chủ sở hữu Jobs cấp. Quyền Home/Visa và đăng ký ứng viên không cấp quyền nhân viên Jobs.'):t('New accounts must confirm their email before applying. Already part of the team? Choose Staff portal above.','Tài khoản mới cần xác minh email trước khi ứng tuyển. Nếu là nhân viên, hãy chọn Cổng nhân viên ở trên.')}</p></div>`;
  if(draft){const form=$('#auth-form');if(form.elements.email)form.elements.email.value=draft.email||'';form.elements.password.value=draft.password||'';}
 }
 function collectionFromUrl(url){
@@ -222,6 +252,7 @@ function setAccess(next){
  if(next===access||recovery||!mayLeave())return;
  generation++;clearWorkspace();access=next;view='';status('');const u=new URL(location.href);u.searchParams.set('access',access);u.searchParams.delete('view');u.searchParams.delete('collection');if(access==='candidate'&&u.searchParams.has('vacancy'))view='apply';history.pushState({},'',u);currentViewUrl=u.href;
  document.dispatchEvent(new Event('jobs:portal-access'));
+ if(pendingRecoveryToken){renderChrome();renderAuth();return;}
  void authenticate();
 }
 function placeVacancyOrder(body, readOnly){
@@ -439,7 +470,7 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
  language=next;
  try{localStorage.setItem('gary-language',JSON.stringify(language));}catch{}
  renderChrome();renderAuth(true);
- if(user&&!loading&&!recovery)nav();
+ if(user&&!loading&&!recovery&&!pendingRecoveryToken)nav();
  vacancyOrder?.setLanguage(language);
  vacancyStorage?.setLanguage(language);
  if(cms)cms.setLanguage(language);
@@ -447,7 +478,7 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
  else if(talentPage)talentPage.setLanguage(language);
  else if(mediaPage)mediaPage.setLanguage(language);
  else if(view==='apply'&&$('#persistent-application'))$('#persistent-application').dispatchEvent(new Event('jobs:language'));
- else if(!vacancyOrder&&user&&!loading&&!recovery)void renderView().catch(e=>status(errorText(e,language),true,true));
+ else if(!vacancyOrder&&user&&!loading&&!recovery&&!pendingRecoveryToken)void renderView().catch(e=>status(errorText(e,language),true,true));
 });
 let accountPhoto='';
 function updateAccountMenu(){
@@ -471,8 +502,31 @@ function showSignedOut(){
  clearTimeout(authSyncTimer);
  generation++;clearWorkspace();user=null;caps={};roster=[];recovery=false;loading=false;status('');renderChrome();renderAuth();
 }
+function beginPasswordRecovery(nextUser){
+ if(!nextUser||recovery&&user?.id===nextUser.id)return;
+ clearTimeout(authSyncTimer);generation++;clearWorkspace();
+ pendingRecoveryToken=null;recovery=true;loading=false;user=nextUser;caps={};roster=[];
+ if(new URL(location.href).searchParams.has('code'))clearAuthLinkParameters();
+ status('');renderChrome();renderAuth();
+}
+async function confirmRecoveryLink(button){
+ const token=pendingRecoveryToken;if(!token||recoveryVerifying||button.disabled)return;
+ recoveryVerifying=true;button.disabled=true;
+ try{
+  const result=await deadline(db.auth.verifyOtp({token_hash:token,type:'recovery'}));
+  if(result.error)throw result.error;
+  if(!result.data?.session?.user)throw new Error('recovery_session_missing');
+  beginPasswordRecovery(result.data.session.user);
+ }catch(error){
+  if([400,403].includes(error?.status)||error?.code==='otp_expired'||error?.message==='recovery_session_missing'){
+   pendingRecoveryToken=null;user=null;loading=false;renderChrome();renderAuth();
+   status(t('This password reset link is invalid or expired. Request a new one.','Liên kết đặt lại mật khẩu đã hết hạn hoặc không hợp lệ. Hãy yêu cầu liên kết mới.'),true);
+  }else status(errorText(error,language),true);
+ }finally{recoveryVerifying=false;if(pendingRecoveryToken)renderAuth();else if(button.isConnected)button.disabled=false;}
+}
 document.addEventListener('click',event=>{
  const b=event.target.closest('[data-action]');if(!b)return;const action=b.dataset.action;
+ if(action==='verify-recovery'){void confirmRecoveryLink(b);return;}
  if(action==='password-visibility'){
   const input=$('#jobs-auth-password');if(!input)return;
   const reveal=input.type==='password';input.type=reveal?'text':'password';
@@ -490,7 +544,7 @@ document.addEventListener('click',event=>{
   const f=$('#auth-form');if(!f||recovery||action==='register'&&access==='staff')return;if(action==='register'&&!f.reportValidity())return;if(action==='register'&&f.elements.password.value.length<12){status(t('Use at least 12 characters for a new password.','Mật khẩu mới cần có ít nhất 12 ký tự.'),true);return;}const email=f.elements.email.value;if(!email||!f.elements.email.checkValidity()){f.elements.email.reportValidity();return;}
   b.disabled=true;const stopConnection=startLattice(f,{pattern:'dots',grid:3,label:t('Connecting securely…','Đang kết nối an toàn…'),status:true});try{const redirect=new URL('./portal.html',location.href).href;
    if(action==='register'){unwrap(await db.auth.signUp({email,password:f.elements.password.value,options:{emailRedirectTo:redirect}}));status(t('Check your email to confirm your account, then sign in.','Kiểm tra email để xác minh tài khoản, sau đó đăng nhập.'));}
-   else {unwrap(await db.auth.resetPasswordForEmail(email,{redirectTo:redirect}));status(t('If this account exists, a recovery email will arrive shortly.','Nếu tài khoản tồn tại, email khôi phục sẽ sớm được gửi.'));}
+   else {unwrap(await db.auth.resetPasswordForEmail(email,{redirectTo:redirect}));try{localStorage.setItem(recoveryAccessKey,access);}catch{}status(t('If this account exists, a recovery email will arrive shortly.','Nếu tài khoản tồn tại, email khôi phục sẽ sớm được gửi.'));}
   }finally{b.disabled=false;stopConnection();}
  }).catch(()=>{});
 });
@@ -503,7 +557,7 @@ document.addEventListener('submit',event=>{
    if(form.id==='auth-form'){
     const stopConnection=startLattice(form,{pattern:'dots',grid:3,label:t('Connecting securely…','Đang kết nối an toàn…'),status:true});
     try{
-    if(recovery){unwrap(await deadline(db.auth.updateUser({password:String(data.get('password'))})));recovery=false;success(t('Password saved.','Đã lưu mật khẩu.'));await authenticate();}
+    if(recovery){unwrap(await deadline(db.auth.updateUser({password:String(data.get('password'))})));recovery=false;try{localStorage.removeItem(recoveryAccessKey);}catch{}success(t('Password saved.','Đã lưu mật khẩu.'));await authenticate();}
     else{unwrap(await deadline(db.auth.signInWithPassword({email:String(data.get('email')),password:String(data.get('password'))})));await authenticate();}
     }finally{stopConnection();}
    }
@@ -528,7 +582,7 @@ document.addEventListener('submit',event=>{
 });
 window.addEventListener('popstate',()=>{
  const nextUrl=new URL(location.href);
- if(!mayLeave()){history.pushState({},'',currentViewUrl);return;}
+ if(!mayLeave()||pendingRecoveryToken||recovery){history.pushState({},'',currentViewUrl);return;}
  const nextAccess=accessFromUrl(nextUrl),sameStaffSession=access==='staff'&&nextAccess==='staff'&&user&&!loading&&!recovery;
  access=nextAccess;view=nextUrl.searchParams.get('view')||'';staffCollection=collectionFromUrl(nextUrl);currentViewUrl=nextUrl.href;
  if(sameStaffSession){
@@ -542,11 +596,11 @@ window.addEventListener('popstate',()=>{
 });
 let permissionRefreshTimer,permissionRefreshing=false,permissionDenied=false;
 function schedulePermissionRefresh(denied=false){
- if(!user||recovery)return;permissionDenied ||= denied;if(permissionRefreshing)return;
+ if(!user||recovery||pendingRecoveryToken)return;permissionDenied ||= denied;if(permissionRefreshing)return;
  clearTimeout(permissionRefreshTimer);permissionRefreshTimer=setTimeout(()=>{const force=permissionDenied;permissionDenied=false;void refreshPermissions(force)},0);
 }
 async function refreshPermissions(denied=false){
- if(permissionRefreshing||loading||!user||recovery)return;
+ if(permissionRefreshing||loading||!user||recovery||pendingRecoveryToken)return;
  permissionRefreshing=true;const g=generation,id=user.id;
  try{
   const identity=await deadline(db.auth.getUser());if(g!==generation)return;
@@ -565,7 +619,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('jobs:access-denied',()=>schedulePermissionRefresh(true));
 let authSyncTimer;
 db.auth.onAuthStateChange((event,session)=>{
- if(event==='PASSWORD_RECOVERY'){clearTimeout(authSyncTimer);generation++;clearWorkspace();recovery=true;loading=false;user=session?.user||user;renderChrome();renderAuth();return;}
+ if(event==='PASSWORD_RECOVERY'){beginPasswordRecovery(session?.user);return;}
+ if(pendingRecoveryToken)return;
  if(event==='SIGNED_OUT'){showSignedOut();return;}
  // The explicit bootstrap read also handles INITIAL_SESSION.
  if(!['SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event)||recovery)return;
@@ -574,4 +629,15 @@ db.auth.onAuthStateChange((event,session)=>{
  if(user&&session?.user?.id!==user.id){generation++;loading=true;renderChrome();}
  clearTimeout(authSyncTimer);authSyncTimer=setTimeout(()=>void authenticate(),0);
 });
-renderChrome();void authenticate();
+renderChrome();
+if(pendingRecoveryToken){loading=false;renderChrome();renderAuth();}
+else void authenticate().then(()=>{
+ if(recovery)return;
+ if(initialAuthError){
+  clearAuthLinkParameters();
+  status(t('This password reset link is invalid or expired. Request a new one.','Liên kết đặt lại mật khẩu đã hết hạn hoặc không hợp lệ. Hãy yêu cầu liên kết mới.'),true);
+ }else if(initialAuthCode&&new URL(location.href).searchParams.has('code')){
+  clearAuthLinkParameters();
+  status(t('This email link could not be verified in this browser. Request a new password reset link here.','Không thể xác minh liên kết email trong trình duyệt này. Hãy yêu cầu liên kết đặt lại mật khẩu mới tại đây.'),true);
+ }
+});
