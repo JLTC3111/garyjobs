@@ -25,9 +25,11 @@ function availableSlug(base, reserved) {
 }
 
 /** Use the caller's Jobs permissions; database uniqueness remains authoritative. */
-export async function saveJobsContent(db, record, {expectedVersion, automaticSlug = record.kind === 'vacancy'} = {}) {
+export async function saveJobsContent(db, record, {expectedVersion, automaticSlug = record.kind === 'vacancy', removedPhotoIds = []} = {}) {
   const payload = structuredClone(record);
-  const save = () => db.rpc('jobs_cms_save', {p_record: payload, p_expected_version: expectedVersion ?? null});
+  const deletingPhotos = payload.kind === 'vacancy' && removedPhotoIds.length > 0;
+  const save = () => db.rpc(deletingPhotos ? 'jobs_cms_save_delete_vacancy_photos' : 'jobs_cms_save',
+    {p_record: payload, p_expected_version: expectedVersion ?? null, ...(deletingPhotos ? {p_image_ids:removedPhotoIds} : {})});
   if (!automaticSlug) return unwrap(await save());
 
   if (payload.id && Number(expectedVersion ?? payload.version) > 0) {

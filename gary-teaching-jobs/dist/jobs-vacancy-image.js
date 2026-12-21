@@ -256,6 +256,17 @@ export async function forgetVacancyImage(db, imageId) {
   throw imageError(messages[body.code] ? body.code : 'delete_failed');
 }
 
+export async function settleVacancyPhotos(db,vacancyId,imageIds=[]){
+  const token=(await db.auth.getSession()).data.session?.access_token;
+  if(!token)throw imageError('forbidden');
+  const response=await fetch(`${endpoint}?settle=${encodeURIComponent(vacancyId)}`,{
+    method:'POST',headers:{authorization:`Bearer ${token}`,apikey:jobsConfig.publishableKey,'content-type':'application/json'},
+    body:JSON.stringify({imageIds})
+  });
+  if(!response.ok)throw imageError('delete_failed');
+  return response.json();
+}
+
 function galleryPayload(images) {
   const clean = [];
   for (const image of images) {
@@ -292,7 +303,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
   heading.textContent = t('Vacancy photos', 'Ảnh tin tuyển dụng');
   const hint = win.document.createElement('p');
   hint.className = 'cms-hint';
-  const photoHint = t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. Photos are optimized before upload and stored as WebP. Describe each photo in at least one language. Cropping to 16:9 keeps the stored image. Choose a cover when there is more than one photo. Changes go live when you publish.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh được tối ưu trước khi tải lên và lưu dưới dạng WebP. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Cắt 16:9 vẫn giữ ảnh đã lưu. Chọn ảnh bìa khi có nhiều hơn một ảnh. Thay đổi hiển thị khi bạn xuất bản.');
+  const photoHint = t('Up to 8 photos. JPG, PNG or WebP, 4 MB each. Photos are optimized and stored as WebP. Describe each photo in at least one language. Choose a cover when needed. Deleting or replacing a photo permanently removes the old file from the draft and live gallery. Published photo deletion requires publisher access.', 'Tối đa 8 ảnh. JPG, PNG hoặc WebP, mỗi ảnh 4 MB. Ảnh được tối ưu và lưu dưới dạng WebP. Mô tả mỗi ảnh bằng ít nhất một ngôn ngữ. Chọn ảnh bìa khi cần. Xóa hoặc thay ảnh sẽ xóa vĩnh viễn tệp cũ khỏi bản nháp và tin đã đăng. Cần quyền xuất bản để xóa ảnh đã đăng.');
   hint.textContent = editable && !record.id
     ? `${t('The vacancy will be saved as a draft before the first upload.', 'Tin tuyển dụng sẽ được lưu thành bản nháp trước lần tải ảnh đầu tiên.')} ${photoHint}`
     : photoHint;
@@ -642,7 +653,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       }
       const replace = textButton('imageReplace', '', t('Replace', 'Thay ảnh'), '', 'replace');
       const crop = textButton('imageCropOpen', '', t('Fit to Frame', 'Lấp đầy khung'), '', 'crop');
-      const remove = textButton('imageRemove', '', t('Remove', 'Xóa'), 'danger', 'trash-2');
+      const remove = textButton('imageRemove', '', t('Delete photo', 'Xóa ảnh'), 'danger', 'trash-2');
       const earlier = textButton('imageMove', '-1', t('Move Up', 'Trước'), '', 'arrow-up');
       const later = textButton('imageMove', '1', t('Move Down', 'Sau'), '', 'arrow-down');
       replace.setAttribute('aria-label', `${t('Replace photo', 'Thay ảnh')}: ${localizedAlt(image)}`);
@@ -705,7 +716,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
     if (!removedImages.length) { removedHost.hidden = true; return; }
     removedHost.hidden = false;
     const title = win.document.createElement('h4');
-    title.textContent = t('Removed photos', 'Ảnh đã xóa');
+    title.textContent = t('Pending photo deletion', 'Ảnh đang chờ xóa');
     removedHost.append(title);
     for (const image of removedImages) {
       const item = win.document.createElement('div');
@@ -718,10 +729,6 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       description.textContent = localizedAlt(image);
       const toolbar = win.document.createElement('div');
       toolbar.className = 'jobs-vacancy-image-actions';
-      const restore = textButton('imageRestore', image.id, t('Restore', 'Khôi phục'), 'restore');
-      restore.setAttribute('aria-label', `${t('Restore', 'Khôi phục')}: ${localizedAlt(image)}`);
-      restore.disabled = image.deleting;
-      toolbar.append(restore);
       if (forget) {
         const erase = textButton('imageForget', image.id, t('Permanently delete', 'Xóa vĩnh viễn'), 'danger');
         erase.setAttribute('aria-label', `${t('Hold to delete', 'Giữ để xóa')}: ${localizedAlt(image)}`);
@@ -730,7 +737,7 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
         toolbar.append(erase);
       }
       item.append(photo, description, toolbar);
-      if (forget && image.published === true) {
+      if (image.published === true) {
         const note = win.document.createElement('p');
         note.className = 'cms-hint';
         note.textContent = t('Publish the removal before this photo can be deleted permanently.', 'Xuất bản việc xóa ảnh trước khi có thể xóa vĩnh viễn.');
@@ -908,16 +915,6 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
         return;
       }
       if (event.target.closest('[data-image-crop-apply]')) { applyCrop(); return; }
-      const restore = event.target.closest('[data-image-restore]');
-      if (session && restore) return;
-      if (restore) {
-        const image = removedImages.find(item => item.id === restore.dataset.imageRestore);
-        const images = savedFromDom();
-        if (!image || image.deleting || restore.disabled) return;
-        if (images.length >= maxImages) { status.textContent = message('gallery_full'); return; }
-        void persist([...images, {...image, cover: images.length === 0}], t('Photo restored to the draft.', 'Đã khôi phục ảnh vào bản nháp.'));
-        return;
-      }
       const replace = event.target.closest('[data-image-replace]');
       if (replace) {
         if (session) return;
@@ -974,8 +971,9 @@ export function mountVacancyImageEditor(root, {record, language, editable, previ
       const images = savedFromDom();
       if (remove) {
         const id = remove.closest('[data-saved-image]')?.dataset.savedImage;
+        if (!win.confirm(t('Permanently delete this photo from the vacancy and its published gallery?', 'Xóa vĩnh viễn ảnh này khỏi bản nháp và tin đã đăng?'))) return;
         const next = images.filter(image => image.id !== id);
-        void persist(next, t('Photo removed from draft.', 'Đã xóa ảnh khỏi bản nháp.'));
+        void persist(next, t('Photo removal saved.', 'Đã lưu yêu cầu xóa ảnh.'));
         return;
       }
       const index = images.findIndex(image => image.id === move.closest('[data-saved-image]')?.dataset.savedImage);

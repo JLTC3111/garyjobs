@@ -7,7 +7,7 @@ import {isConflictResponse,responseError} from './conflict-response.js';
 import {attachCv, validateCv as validateCvFile} from './jobs-cv.js';
 import {contentValidationError,createJobsPublishingAdapter} from './jobs-publishing-adapter.js';
 import {categoryOptions, locationOptions} from './jobs-vacancy-options.js';
-import {forgetVacancyImage, mountVacancyImageEditor, previewVacancyImage, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
+import {forgetVacancyImage, mountVacancyImageEditor, previewVacancyImage, settleVacancyPhotos, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
 import {editorialPhoto,optimizeImage} from './image-optimization.js';
 // Observe only this app's data/Storage denials; Auth login failures are unrelated.
 async function permissionFetch(input,options){
@@ -79,6 +79,7 @@ export const collections=[
 ].map(collection=>({...collection,publishMinimums:collection.kind==='vacancy'?{title:1,body:1}:{title:3,summary:10,body:20}}));
 export function createCmsAdapter(){return {
  errorText,
+ settleVacancyPhotos:(id,removed)=>settleVacancyPhotos(db,id,removed),
  mediaPolicy:{mimeTypes:['image/jpeg','image/png','image/webp','image/avif'],maxBytes:8388608},
  mountVacancyImage(root, options){
   return mountVacancyImageEditor(root,{

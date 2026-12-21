@@ -254,6 +254,25 @@ export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey
     return await settleDeletion(deletionClaim(await claimed.json(),id)) ? json({id}) : error('delete_failed', 502);
   }
 
+  async function settleDetached(request, parameters) {
+    const authorization=request.headers.get('authorization')||'';
+    if(!authorization.startsWith('Bearer '))return error('forbidden',401);
+    const vacancy=parameters.get('settle')||'';
+    const body=await request.json().catch(()=>null);
+    if(!idPattern.test(vacancy)||!Array.isArray(body?.imageIds)||body.imageIds.length>8||
+      body.imageIds.some(id=>typeof id!=='string'||!idPattern.test(id)))return error('invalid_file',422);
+    const claimed=await rpc('claim_detached',{p_vacancy_id:vacancy,p_preferred_ids:body.imageIds},{apikey:publishableKey,authorization});
+    if(!claimed.ok)return [401,403].includes(claimed.status)?error('forbidden',claimed.status):error('delete_failed',502);
+    const rows=await claimed.json();
+    if(!Array.isArray(rows)||rows.length>8)return error('delete_failed',502);
+    const claims=rows.map(row=>deletionClaim(row));
+    if(new Set(claims.map(row=>row.id)).size!==claims.length||claims.some(row=>row.delete_kind!=='forget'))return error('delete_failed',502);
+    let processed=0;
+    const signal=AbortSignal.any([request.signal,AbortSignal.timeout(40000)]);
+    for(const claim of claims){if(signal.aborted)break;if(await settleDeletion(claim))processed++;}
+    return json({processed,pending:claims.length-processed});
+  }
+
   return async request => {
     if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors});
     try {
@@ -262,6 +281,7 @@ export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey
       if (request.method === 'POST') {
         if (parameters.has('cleanup')) return await cleanup(request);
         if (parameters.has('manage')) return await manage(request,parameters.get('manage'));
+        if (parameters.has('settle')) return await settleDetached(request,parameters);
         if (parameters.has('forget')) return await forget(request, parameters);
         if (parameters.has('preview')) return await preview(request, parameters);
         return await upload(request, parameters);

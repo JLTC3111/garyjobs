@@ -48,6 +48,7 @@ export function mountCms(root, options) {
   const toolbarButton = (action, text, extra) => button(action, text, extra, false, toolbarIcons[action]);
   function errorText(error) {
     if (['CMS_REVIEW_REQUIRED', 'jobs.review_required'].includes(error?.message)) return t('reviewFirst');
+    if (error?.message === 'jobs.vacancy_photo_publisher_required') return language==='vi'?'Cần quyền xuất bản để xóa ảnh khỏi tin tuyển dụng đã đăng.':'Publisher access is required to delete a photo from a published vacancy.';
     if (isConflictResponse(error)) return t('conflict');
     if (['42501', '401', '403'].includes(String(error?.code))) return t('denied');
     if (['42P01', '42883', 'PGRST202', 'PGRST205', 'CMS_NOT_CONFIGURED'].includes(String(error?.code))) return t('setup');
@@ -385,15 +386,20 @@ export function mountCms(root, options) {
         const next = structuredClone(saved);
         if (Array.isArray(images) && images.length) { next.data.vacancy_images = images; delete next.data.vacancy_image; }
         else { delete next.data.vacancy_images; delete next.data.vacancy_image; }
-        return await adapter.save(next, {expectedVersion: saved.version});
+        const previous = new Set(galleryPhotoIds(saved));
+        for (const id of galleryPhotoIds(next)) previous.delete(id);
+        return await adapter.save(next, {expectedVersion: saved.version, ...(previous.size ? {removedPhotoIds:[...previous]} : {})});
       } catch (error) {
         if (saved !== payload && saved?.id) error.partialRecord = saved;
         throw error;
       }
     }, success);
   }
+  const galleryPhotoIds = record => (Array.isArray(record?.data?.vacancy_images) ? record.data.vacancy_images :
+    record?.data?.vacancy_image ? [record.data.vacancy_image] : []).map(image=>image?.id).filter(Boolean);
   async function mutate(operation, success, {published = false, expectedStatus} = {}) {
     if (busy || !draft) return;
+    const previousPhotoIds = draft.kind === 'vacancy' ? galleryPhotoIds(draft) : [];
     busy = true;
     root.querySelector('[data-cms-editor]')?.setAttribute('aria-busy', 'true');
     const controls = [...root.querySelectorAll('.cms-dialog button, .cms-dialog input, .cms-dialog textarea, .cms-dialog select')].map(control => [control, control.disabled]);
@@ -404,6 +410,16 @@ export function mountCms(root, options) {
       if (disposed) return;
       if (!next?.id || !Number.isFinite(Number(next.version))) throw new Error('Invalid content response');
       if (expectedStatus && next.status !== expectedStatus) throw Object.assign(new Error('Requested content status was not confirmed'), {partialRecord: next});
+      if (next.kind === 'vacancy' && adapter.settleVacancyPhotos) {
+        const currentPhotoIds = new Set(galleryPhotoIds(next));
+        const removed = previousPhotoIds.filter(id=>!currentPhotoIds.has(id));
+        if (removed.length || ['published','archived'].includes(next.status) || expectedStatus === 'draft') {
+          // The database records the deletion intent before provider I/O.
+          // A failed physical deletion remains queued for the cleanup worker.
+          await Promise.resolve().then(()=>adapter.settleVacancyPhotos(next.id,removed)).catch(()=>{});
+          if (disposed) return;
+        }
+      }
       if (published) { await publicationComplete(next); return; }
       const publication = draft.jobs_public_content;
       draft = structuredClone(next);
