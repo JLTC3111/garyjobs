@@ -43,7 +43,7 @@ export function openPrivateMedia(doc,url) {
   link.href=target.href;link.target='_blank';link.rel='noopener noreferrer';link.click();
 }
 
-export function mountCandidateMedia(root,{adapter,candidateId,language='en',allowed=()=>true,onChange=()=>{},onMutate=()=>{},notify=()=>{},showPortrait=true}) {
+export function mountCandidateMedia(root,{adapter,candidateId,language='en',allowed=()=>true,onChange=()=>{},onMutate=()=>{},notify=()=>{},showPortrait=true, defaultKind="document", showDisabled=false}) {
   const doc=root.ownerDocument;
   let disposed=false,busy=false,data=null,error='',loading=true;
   const active=()=>!disposed&&root.isConnected&&allowed();
@@ -55,9 +55,9 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
       :t('Could not complete the private file operation. Try again.','Không thể hoàn tất thao tác tệp riêng tư. Hãy thử lại.');
   function render(){
     if(!active())return;
-    if((!loading&&!data&&!error)||(data && !data.enabled && !data.items.length)){root.replaceChildren();return;}
+    if(!showDisabled&&((!loading&&!data&&!error)||(data && !data.enabled && !data.items.length))){root.replaceChildren();return;}
     const previousFile=root.querySelector('input[name=file]');
-    const previousKind=root.querySelector('select[name=kind]')?.value;
+    const previousKind=root.querySelector('select[name=kind]')?.value||defaultKind;
     root.innerHTML=`<section class="jobs-candidate-media" aria-busy="${busy||loading}">
       <div class="jobs-candidate-media-heading"><h3>${t('Private candidate files','Tệp riêng tư của ứng viên')}</h3>
       <button type="button" data-media-action="refresh" ${busy||loading?'disabled':''}>${t('Refresh','Làm mới')}</button></div>
@@ -67,6 +67,7 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
       ${data.items.length?`<ul class="jobs-candidate-media-list">${data.items.map(row=>`<li><div><strong>${e(row.file_name)}</strong><small>${row.kind==='portrait'?t('Photo','Ảnh'):row.kind==='cv'?'CV':t('Document','Tài liệu')} · ${Math.ceil(row.size_bytes/1024)} KB${row.state!=='ready'?' · '+(row.state==='deleting'?t('Deletion pending','Chờ xóa'):row.state==='quarantining'?t('Moving to deletion queue','Đang chuyển vào hàng đợi xóa'):t('Upload pending','Chờ tải lên')):''}</small></div>
       <div class="jobs-row-actions">${row.state==='ready'?`<button type="button" data-media-action="read" data-media-id="${e(row.id)}">${t('Download','Tải xuống')}</button>`:''}
       ${row.can_delete?`<button type="button" data-media-action="delete" data-media-id="${e(row.id)}" ${row.busy||row.state==='quarantining'?'disabled':''}>${t('Delete','Xóa')}</button>`:''}</div></li>`).join('')}</ul>`:`<p class="jobs-meta">${t('No R2 files yet.','Chưa có tệp R2.')}</p>`}
+      ${!data.enabled&&showDisabled?`<p role="status">${t('Private candidate uploads are disabled for this environment.','Tải tệp ứng viên riêng tư đang bị tắt trong môi trường này.')}</p>`:''}
       ${data.enabled?`<form data-candidate-media-upload><label>${t('File type','Loại tệp')}<select name="kind"><option value="document">${t('Document / CV','Tài liệu / CV')}</option><option value="portrait">${t('Profile photo','Ảnh hồ sơ')}</option></select></label><label>${t('Choose file (up to 10 MB)','Chọn tệp (tối đa 10 MB)')}<input name="file" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp" required></label><button type="submit" class="primary">${busy?t('Working…','Đang xử lý…'):t('Upload privately','Tải lên riêng tư')}</button></form>`:''}` : ''}
     </section>`;
     const nextFile=root.querySelector('input[name=file]');
@@ -88,7 +89,9 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
   }
   async function initialize(){
     try{
-      if(!await adapter.enabled()){loading=false;return;}
+      const enabled=await adapter.enabled();
+      if(!enabled&&!showDisabled){loading=false;return;}
+      if(!enabled)data={enabled:false,items:[],portrait_url:''};
       if(!active())return;
       render();await refresh();
     }catch(failure){if(active())error=problem(failure);}
@@ -112,7 +115,12 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
   }
   function updateAccept(){
     const kind=root.querySelector('select[name=kind]'),file=root.querySelector('input[name=file]');
-    if(kind&&file)file.accept=kind.value==='portrait'?'.jpg,.jpeg,.png,.webp':'.pdf,.docx,.jpg,.jpeg,.png,.webp';
+    if(kind&&file){
+      const portrait=kind.value==='portrait';
+      file.accept=portrait?'.jpg,.jpeg,.png,.webp':'.pdf,.docx,.jpg,.jpeg,.png,.webp';
+      const button=root.querySelector('[data-candidate-media-upload] button[type=submit]');
+      if(button&&!busy)button.textContent=portrait?t('Upload profile photo','Tải ảnh hồ sơ'):t('Upload privately','Tải lên riêng tư');
+    }
   }
   function change(event){if(event.target.matches('select[name=kind]'))updateAccept();}
   root.addEventListener('submit',submit);root.addEventListener('click',click);root.addEventListener('change',change);

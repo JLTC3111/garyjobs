@@ -88,3 +88,41 @@ test('all active Jobs roles can save order only, with a version, audit identity 
     assert.deepEqual(audit.at(-1).vacancy_ids,proposed[accepted]);
   } finally { await h.db.close(); }
 });
+
+test('permanent vacancy deletion is restricted to administrators and preserves recruitment while queuing both storage providers',async()=>{
+ const h=await setup();
+ try{
+  const vacancy=await h.publish('Delete my vacancy');
+  await h.db.query('insert into public.jobs_candidates(id,full_name,email) values($1,$2,$3)',[ids.candidate,'Test Candidate','candidate@example.test']);
+  const application=(await h.db.query("insert into public.jobs_applications(candidate_id,vacancy_id,vacancy_title,client_request_id) values($1,$2,$3,gen_random_uuid()) returning id",[ids.candidate,vacancy.id,vacancy.title_en])).rows[0];
+  await h.db.query("insert into public.jobs_application_events(application_id,stage) values($1,'submitted')",[application.id]);
+  const images=(await h.db.query(`insert into jobs_private.vacancy_images(vacancy_id,uploaded_by,mime_type,size_bytes,width,height,state,storage_provider,storage_bucket)
+   values($1,$2,'image/jpeg',100,10,10,'ready','supabase','jobs-vacancy-images'),
+         ($1,$2,'image/jpeg',100,10,10,'ready','r2','garyjobs-r2-vacancy-images'),
+         ($1,$2,'image/jpeg',100,10,10,'pending','r2','garyjobs-r2-vacancy-images') returning id,storage_provider,state`,[vacancy.id,ids.admin])).rows;
+  const uploading=images.find(row=>row.state==='pending');
+  await h.db.query("update jobs_private.vacancy_images set upload_until=now()+interval '10 minutes' where id=$1",[uploading.id]);
+  const remove=(actor,version=vacancy.version)=>h.as(actor,async tx=>(await tx.query('select public.jobs_cms_delete_vacancy($1,$2) result',[vacancy.id,version])).rows[0].result);
+  await assert.rejects(()=>remove('publisher'),forbidden);
+  await assert.rejects(()=>remove('admin',vacancy.version-1),error=>error.code==='PT409');
+  assert.equal((await remove('admin')).deleted,true);
+  assert.equal((await remove('owner')).deleted,true,'retry is idempotent');
+  assert.equal((await h.publicCards()).length,0);
+  const retained=(await h.db.query('select vacancy_id,deleted_vacancy_id,vacancy_title from public.jobs_applications where id=$1',[application.id])).rows[0];
+  assert.deepEqual(retained,{vacancy_id:null,deleted_vacancy_id:vacancy.id,vacancy_title:vacancy.title_en});
+  assert.equal((await h.db.query('select count(*)::int n from public.jobs_application_events where application_id=$1',[application.id])).rows[0].n,1);
+  assert.equal((await h.db.query('select jsonb_array_length(revisions) n from jobs_private.deleted_vacancies where id=$1',[vacancy.id])).rows[0].n,2);
+  const claim=actor=>h.as(actor,async tx=>(await tx.query('select item from public.jobs_vacancy_image_claim_detached($1,$2::uuid[]) item',[vacancy.id,[]])).rows.map(row=>row.item));
+  await assert.rejects(()=>claim('editor'),forbidden);
+  const claims=await claim('admin');
+  assert.equal(claims.length,2);
+  assert.deepEqual(new Set(claims.map(row=>row.provider)),new Set(['r2','supabase']));
+  assert.ok(claims.every(row=>row.delete_kind==='forget'));
+  for(const row of claims){
+   assert.equal((await h.db.query('select public.jobs_vacancy_image_cleanup_finish_managed($1,$2,$3,$4,$5) done',[row.id,row.claim_token,row.provider,row.bucket,row.key])).rows[0].done,true);
+  }
+  assert.equal((await h.db.query('select count(*)::int n from jobs_private.vacancy_image_removals where vacancy_id=$1',[vacancy.id])).rows[0].n,2);
+  await h.db.query('update jobs_private.vacancy_images set upload_until=now() where id=$1',[uploading.id]);
+  assert.equal((await claim('owner'))[0].id,uploading.id);
+ }finally{await h.db.close();}
+});

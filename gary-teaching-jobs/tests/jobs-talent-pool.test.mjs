@@ -22,7 +22,7 @@ const profile = {
 };
 const publishable = {...profile,status:'draft',version:3,placement_confirmed:true,consent_confirmed:true,portrait_ready:true};
 
-function workspace({rows=[candidate], writable=true, canPublish=false, options={}, allowed=()=>true}={}) {
+function workspace({rows=[candidate], writable=true, canPublish=false, options={}, candidateMedia, allowed=()=>true}={}) {
   const dom = new JSDOM('<main></main>',{pretendToBeVisual:true});
   const w=dom.window, root=w.document.querySelector('main');
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -44,7 +44,7 @@ function workspace({rows=[candidate], writable=true, canPublish=false, options={
     },
     ...options
   };
-  const controller=mountTalentPool(root,{adapter,canPublish,allowed,notify:message=>calls.notify.push(message),openApplication:id=>calls.application.push(id)});
+  const controller=mountTalentPool(root,{adapter,canPublish,allowed,candidateMedia,notify:message=>calls.notify.push(message),openApplication:id=>calls.application.push(id)});
   const get = selector => root.querySelector(selector);
   const click = async key => {get(`[data-talent-action="${key}"]`).click();await settle();};
   const update = (form,name,value) => {
@@ -277,4 +277,28 @@ test('the showcase stays hidden when the public read is unavailable or expired',
     }finally{display.destroy();}
   }
   dom.window.close();
+});
+
+test('applicant modal exposes a private photo upload and shows disabled provider status',async()=>{
+ let enabled=true,photo='',uploads=[];
+ const candidateMedia={enabled:async()=>enabled,list:async()=>({enabled,items:[],portrait_url:photo}),
+  upload:async payload=>{uploads.push(payload);photo='https://example.test/private-photo';}};
+ const h=workspace({rows:[{...candidate,source:'applicant'}],writable:false,candidateMedia});
+ try{
+  await h.controller.ready;await h.click('open');await settle();
+  const form=h.get('[data-candidate-media-upload]');
+  assert.ok(form);
+  assert.equal(form.elements.kind.value,'portrait');
+  assert.equal(form.elements.file.accept,'.jpg,.jpeg,.png,.webp');
+  assert.match(form.querySelector('button').textContent,/Upload profile photo/);
+  Object.defineProperty(form.elements.file,'files',{value:[new h.w.File(['image'],'portrait.jpg',{type:'image/jpeg'})]});
+  await h.submit('[data-candidate-media-upload]');
+  assert.equal(uploads.length,1);
+  assert.equal(uploads[0].kind,'portrait');
+  assert.equal(h.get('.talent-profile-head img').src,photo);
+  enabled=false;
+  h.get('[data-media-action=refresh]').click();await settle();
+  assert.match(h.get('[data-talent-media]').textContent,/uploads are disabled/);
+  assert.equal(h.get('[data-candidate-media-upload]'),null);
+ }finally{h.close();}
 });

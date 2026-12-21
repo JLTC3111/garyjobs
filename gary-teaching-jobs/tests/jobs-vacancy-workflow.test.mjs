@@ -110,7 +110,8 @@ async function setup({language='en',legacy=false,legacySchedule={hours:60},failP
   await as(true);
   const collections=await actualCollections(),calls=[],reads=[],db=supabaseShape(pg,calls,reads,{failPublication});
   const publishing=createJobsPublishingAdapter(db,{collections});
-  const adapter={...publishing,mountVacancyImage,settleVacancyPhotos,...(prepare?{prepare:record=>prepare(record,publishing.prepare)}:{}),capabilities:async()=>(await db.rpc('jobs_capabilities')).data,list:async({kind})=>{const records=(await pg.query('select * from public.jobs_cms_entries where kind=$1 order by updated_at desc',[kind])).rows;return {records,total:records.length};},revisions:async()=>[]};
+  const adapter={...publishing,mountVacancyImage,settleVacancyPhotos,
+    deleteVacancy:async(id,version)=>(await one('select public.jobs_cms_delete_vacancy($1,$2) result',[id,version])).result,...(prepare?{prepare:record=>prepare(record,publishing.prepare)}:{}),capabilities:async()=>(await db.rpc('jobs_capabilities')).data,list:async({kind})=>{const records=(await pg.query('select * from public.jobs_cms_entries where kind=$1 order by updated_at desc',[kind])).rows;return {records,total:records.length};},revisions:async()=>[]};
   const dom=new JSDOM('<main></main>',{url:'https://jobs.garyhome.vn/portal.html',pretendToBeVisual:true}),root=dom.window.document.querySelector('main');
   bindFeedbackDom(dom.window);
 
@@ -905,5 +906,26 @@ test('Jobs readiness migration preserves retry identity, schedules explicit dele
   await h.as(true,editor);
   await assert.rejects(()=>catalogue('inventory'),error=>error.code==='42501');
   await assert.rejects(()=>rpc('inventory_cursor',[bucket]),/permission denied/);
+ }finally{await h.close();}
+});
+
+test('Jobs administrator can permanently delete a published vacancy from its editor',async()=>{
+ const h=await setup();
+ try{
+  await h.click('new');h.fill();await h.click('publish');
+  await until(()=>h.root.querySelector('.cms-dialog')?.open===false,'Publication should close the editor');
+  await until(()=>h.root.querySelector('[data-action=edit]'),'Published vacancy should be listed');
+  h.dom.window.document.querySelector('[data-success-close]')?.click();
+  await h.click('edit');
+  const remove=h.root.querySelector('[data-action=delete]');
+  assert.ok(remove);assert.match(remove.textContent,/Delete vacancy/);
+  h.dom.window.confirm=()=>false;
+  await h.click('delete');
+  assert.equal((await h.one("select count(*)::int n from public.jobs_public_content where kind='vacancy'")).n,1);
+  h.dom.window.confirm=()=>true;
+  await h.click('delete');
+  await until(()=>h.root.querySelector('.cms-dialog')?.open===false,'Deletion should close the editor');
+  assert.equal((await h.one("select count(*)::int n from public.jobs_public_content where kind='vacancy'")).n,0);
+  assert.equal((await h.one("select count(*)::int n from public.jobs_cms_entries where kind='vacancy'")).n,0);
  }finally{await h.close();}
 });

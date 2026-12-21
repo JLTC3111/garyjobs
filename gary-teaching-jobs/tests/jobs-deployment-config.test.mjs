@@ -31,3 +31,13 @@ test('a staging build writes only the isolated public configuration for browser 
  assert.doesNotMatch(source,/private-fixture|duyiihsmaqfgwezmsnjs/);
  assert.deepEqual((await import(pathToFileURL(output))).jobsConfig,jobsDeploymentConfig(env));
 });
+
+test('R2migration-specific configuration takes precedence only on that isolated branch',()=>{
+ const production=jobsDeploymentConfig({CONTEXT:'production',BRANCH:'main'});
+ const env={CONTEXT:'branch-deploy',BRANCH:'R2migration',JOBS_SUPABASE_URL:production.supabaseUrl,
+  JOBS_SUPABASE_PUBLISHABLE_KEY:production.publishableKey,JOBS_SUPABASE_URL_R2migration:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',
+  JOBS_SUPABASE_PUBLISHABLE_KEY_R2migration:'sb_publishable_fixture'};
+ assert.equal(jobsDeploymentConfig(env).supabaseUrl,env.JOBS_SUPABASE_URL_R2migration);
+ assert.equal(jobsDeploymentConfig({...env,CONTEXT:'production',BRANCH:'main'}).supabaseUrl,production.supabaseUrl);
+ assert.throws(()=>jobsDeploymentConfig({...env,JOBS_SUPABASE_PUBLISHABLE_KEY_R2migration:''}),/both R2migration/);
+});

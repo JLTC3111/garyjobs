@@ -230,7 +230,7 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
       mediaHost.replaceWith(retainedMedia);mediaPage.setLanguage(language);
     } else if(mediaHost && profile){
       const current=profile;mediaProfile=current;
-      mediaPage=mountCandidateMedia(mediaHost,{adapter:candidateMedia,candidateId:current.applicant_id||current.id,language,allowed:()=>active()&&dialog.contains(mediaHost)&&profile===current,notify,showPortrait:false,
+      mediaPage=mountCandidateMedia(mediaHost,{adapter:candidateMedia,candidateId:current.applicant_id||current.id,language,allowed:()=>active()&&dialog.contains(mediaHost)&&profile===current,notify,showPortrait:false,defaultKind:"portrait",showDisabled:true,
         onChange:data=>{
           const photo=data.portrait_url||current.legacy_portrait_url||'';
           const imageHost=body.querySelector('.talent-profile-head .talent-portrait');

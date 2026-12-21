@@ -15,8 +15,15 @@ function publicKey(key) {
 
 export function jobsDeploymentConfig(env = process.env) {
   const context = env.CONTEXT?.toLowerCase(), branch = env.BRANCH?.toLowerCase();
-  const staging = context && context !== 'production' && context !== 'dev'
-    || !context && !!branch && branch !== 'main';
+  const staging = (context && context !== 'production' && context !== 'dev')
+    || (context !== 'production' && !!branch && branch !== 'main');
+  const useMigration = staging && branch === 'r2migration';
+  const branchUrl = useMigration && (env.JOBS_SUPABASE_URL_R2migration || env.JOBS_SUPABASE_URL_R2MIGRATION);
+  const branchKey = useMigration && (env.JOBS_SUPABASE_PUBLISHABLE_KEY_R2migration || env.JOBS_SUPABASE_PUBLISHABLE_KEY_R2MIGRATION);
+  if (branchUrl || branchKey) {
+    if (!branchUrl || !branchKey) throw new Error('Set both R2migration-specific Jobs Supabase variables.');
+    env = {...env,JOBS_SUPABASE_URL:branchUrl,JOBS_SUPABASE_PUBLISHABLE_KEY:branchKey};
+  }
   const supplied = !!(env.JOBS_SUPABASE_URL || env.JOBS_SUPABASE_PUBLISHABLE_KEY);
   if ((staging || supplied) && (!env.JOBS_SUPABASE_URL || !env.JOBS_SUPABASE_PUBLISHABLE_KEY)) {
     throw new Error('Set both JOBS_SUPABASE_URL and JOBS_SUPABASE_PUBLISHABLE_KEY for this deployment.');
