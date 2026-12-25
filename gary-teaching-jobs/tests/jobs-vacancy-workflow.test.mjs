@@ -84,7 +84,7 @@ async function setup({language='en',legacy=false,legacySchedule={hours:60},failP
     create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,user_metadata jsonb);
     alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
   await pg.query('insert into auth.users values($1,$2,now())',[admin,'vacancy-publisher@example.test']);
-  const staffMigrations=['20261117202945_staff_eligibility_assignment.sql','20261125182549_jobs_staff_visibility_and_media_ownership.sql','20261220180150_jobs_candidate_media_r2.sql','20261220184826_jobs_media_management.sql'];
+  const staffMigrations=['20261117202945_staff_eligibility_assignment.sql','20261125182549_jobs_staff_visibility_and_media_ownership.sql','20261220180150_jobs_candidate_media_r2.sql','20261220184826_jobs_media_management.sql','20261224082100_jobs_intake_emails.sql'];
   const migrations=(await readdir(new URL('../supabase/migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')&&(staffEligibility||!staffMigrations.includes(file))).sort();
   await pg.exec(await readFile(new URL('../supabase/migrations/'+migrations[0],import.meta.url),'utf8'));
   await pg.query("insert into jobs_private.staff_members(user_id,role) values($1,'admin')",[admin]);

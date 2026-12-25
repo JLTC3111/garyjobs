@@ -1,11 +1,13 @@
 /* React Bits Flex Carousel. Copyright (c) 2026 David Haz.
  * MIT + Commons Clause; see ../../licenses/react-bits-LICENSE.md.
- * Local additions: localized accessible labels.
+ * Local additions: localized accessible labels; photos download only as their
+ * cards come near the view, using the listed sizes for the layout.
  */
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
 import { Renderer, Program, Mesh, Triangle, Plane, Texture, RenderTarget } from 'ogl';
+import { isNearView, wrap } from './flex-carousel-view.js';
 
 import './FlexCarousel.css';
 
@@ -102,7 +104,6 @@ const TAPS = 12;
 const PIXEL_BUDGET = 4.5e6;
 const INTRO_DURATION = { rise: 2.1, bloom: 1.6, spin: 2.2, deal: 1.5, fade: 0.35 };
 
-const wrap = (value, size) => ((((value + size / 2) % size) + size) % size) - size / 2;
 const clamp01 = value => Math.min(Math.max(value, 0), 1);
 const easeOut = value => 1 - Math.pow(1 - clamp01(value), 3);
 const easeOutQuint = value => 1 - Math.pow(1 - clamp01(value), 5);
@@ -477,12 +478,14 @@ const FlexCarousel = ({
         item,
         index,
         texture,
-        aspect: 0.8,
+        aspect: item.width > 0 && item.height > 0 ? item.width / item.height : 0.8,
+        requested: false,
         loaded: false,
         failed: false,
         ready: 0,
         color: [0.5, 0.5, 0.5],
         image: [1, 1],
+        load: () => {},
         dispose: () => {}
       };
       const image = new Image();
@@ -523,7 +526,11 @@ const FlexCarousel = ({
         dirty = true;
         start();
       };
-      image.src = item.src;
+      slot.load = () => {
+        if (slot.requested) return;
+        slot.requested = true;
+        image.src = item.src;
+      };
       slot.dispose = () => {
         image.onload = null;
         image.onerror = null;
@@ -724,7 +731,8 @@ const FlexCarousel = ({
       let animating = false;
 
       if (resnap) {
-        goal = snapPoint(m, goal);
+        // The first view opens on the first photo, whatever the widths of its neighbors.
+        goal = introState.done ? snapPoint(m, goal) : m.centers[0];
         pos = goal;
         vel = 0;
         resnap = false;
@@ -736,9 +744,12 @@ const FlexCarousel = ({
       }
       layout = m;
 
+      const nearby = slots.filter((_, i) => isNearView(m, i, pos, width));
+      nearby.forEach(slot => slot.load());
+
       if (!introState.running && !introState.done) {
-        const allSettled = slots.every(slot => slot.loaded || slot.failed);
-        if (allSettled || now - introState.readyAt > 3500) {
+        const nearbySettled = nearby.every(slot => slot.loaded || slot.failed);
+        if (nearbySettled || now - introState.readyAt > 3500) {
           goal = snapPoint(m, goal);
           pos = goal;
           beginIntro(s, m);

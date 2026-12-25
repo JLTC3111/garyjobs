@@ -5,6 +5,10 @@
 
 [build.environment]
   NODE_VERSION = "24"
+  # These are the public Supabase project address and ordinary mail settings, whose values can
+  # also appear in the site's files. Every other secret is still scanned. Never list a key or
+  # password here.
+  SECRETS_SCAN_OMIT_KEYS = "INTAKE_EMAIL_SUPABASE_URL,INTAKE_SMTP_HOST,INTAKE_SMTP_PORT,INTAKE_SMTP_USER,INTAKE_SMTP_FROM"
 
 [functions]
   directory = "netlify/functions"

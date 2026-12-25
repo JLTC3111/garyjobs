@@ -58,7 +58,7 @@ export function createDiscoveryHandler(load=(sitemap)=>readVacancyIndex(db,sitem
     }
     const type=sitemap?'application/xml':'text/html';
     const body=sitemap?jobsSitemap(rows):jobsHomepage(await shell,rows);
-    res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+    res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN','Referrer-Policy':'strict-origin-when-cross-origin'})
       .end(req.method==='HEAD'?undefined:body);
   };
 }

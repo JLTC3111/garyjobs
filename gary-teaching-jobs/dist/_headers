@@ -1,0 +1,16 @@
+# Netlify applies these to the files in this folder. The homepage, the sitemap
+# and the vacancy pages come from a function, which sets its own headers in api/.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/site.webmanifest
+  Content-Type: application/manifest+json
+
+# Photos, icons and fonts keep the same name when they change, so browsers may
+# reuse them for a week at most. Give a replaced photo a new name to show it at once.
+# Scripts and styles are left out: browsers must check those on every visit.
+/assets/*
+  Cache-Control: public, max-age=604800

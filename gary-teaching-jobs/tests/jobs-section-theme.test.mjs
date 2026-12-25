@@ -166,7 +166,7 @@ function backgrounds(node, paint) {
 }
 const luminance = rgb => rgb.slice(0, 3).map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [.2126, .7152, .0722][i], 0);
 const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
-const textRoles = ['#services h2', '#services h2 em', '#services .eyebrow', '#services .section-intro', '.support-category', '.support-card h3', '.support-card p', '.support-cta', '.support-site-link', '.support-icon', '.final-cta h2', '.final-cta h2 em', '.final-cta .eyebrow', '.cta-inner>p:not(.eyebrow)', '.cta-footnote', '.cta-footnote .icon', '.cta-decoration', '.floating-contact'];
+const textRoles = ['.final-cta h2', '.final-cta h2 em', '.final-cta .eyebrow', '.cta-inner>p:not(.eyebrow)', '.cta-footnote', '.cta-footnote .icon', '.cta-decoration', '.floating-contact'];
 function palette(document, width, state = {}) {
   const paint = cascade(document, width, state);
   return Object.fromEntries(textRoles.map(selector => {
@@ -182,64 +182,6 @@ if (dump) {
 }
 
 const LIGHT_BASELINE = {
-  "#services h2": {
-    "ink": "11,36,87",
-    "surface": [
-      "237,242,246"
-    ]
-  },
-  "#services h2 em": {
-    "ink": "8,61,145",
-    "surface": [
-      "237,242,246"
-    ]
-  },
-  "#services .eyebrow": {
-    "ink": "8,61,145",
-    "surface": [
-      "237,242,246"
-    ]
-  },
-  "#services .section-intro": {
-    "ink": "38,53,77",
-    "surface": [
-      "237,242,246"
-    ]
-  },
-  ".support-category": {
-    "ink": "67,85,117",
-    "surface": ["255,255,255"]
-  },
-  ".support-card h3": {
-    "ink": "64,92,124",
-    "surface": [
-      "255,255,255"
-    ]
-  },
-  ".support-card p": {
-    "ink": "67,85,117",
-    "surface": [
-      "255,255,255"
-    ]
-  },
-  ".support-cta": {
-    "ink": "8,61,145",
-    "surface": [
-      "255,255,255"
-    ]
-  },
-  ".support-site-link": {
-    "ink": "8,61,145",
-    "surface": [
-      "255,255,255"
-    ]
-  },
-  ".support-icon": {
-    "ink": "8,61,145",
-    "surface": [
-      "231,239,252"
-    ]
-  },
   ".final-cta h2": {
     "ink": "255,255,255",
     "surface": [
@@ -290,11 +232,9 @@ const LIGHT_BASELINE = {
   }
 };
 
-const MOBILE_LIGHT = {...LIGHT_BASELINE, '.support-cta': {ink: '255,255,255', surface: ['8,61,145']}};
-
-test('light mode keeps desktop colors and highlights the mobile support CTA', async () => {
+test('light mode keeps its section colors on phones and desktops', async () => {
   const h = await page({ stored: { 'gary-jobs-theme': 'light' } });
-  try { for (const width of [390, 1440]) assert.deepEqual(palette(h.d, width), width <= 720 ? MOBILE_LIGHT : LIGHT_BASELINE); }
+  try { for (const width of [390, 1440]) assert.deepEqual(palette(h.d, width), LIGHT_BASELINE); }
   finally { h.dom.window.close(); }
 });
 
@@ -313,8 +253,8 @@ test('real section descendants resolve readable dark foreground/background pairs
             assert.ok(contrast(actual, surface) >= threshold, `${locale} ${width}px ${selector}: ${contrast(actual, surface).toFixed(2)}:1`);
           }
         }
-        for (const selector of ['.support-card-main', '.support-site-link', '.final-cta .button', '.floating-contact']) {
-          const node = h.d.querySelector(selector);
+        for (const selector of ['.final-cta .button', '.floating-contact']) {
+          const node = h.d.querySelector(selector); assert.ok(node, selector);
           for (const state of ['hover', 'active', 'focus-visible']) {
             const active = cascade(h.d, width, { [state]: new Set([node]) });
             for (const surface of backgrounds(node, active)) assert.ok(contrast(rgba(active.value(node, 'color')), surface) >= 4.5, `${selector}:${state}`);
@@ -335,56 +275,29 @@ test('Light → Dark → Automatic and fresh-page reload keep paired section rol
         assert.equal(h.d.documentElement.dataset.jobsTheme, expected);
         assert.equal(h.w.localStorage.getItem('gary-jobs-theme'), mode);
         const values = palette(h.d, 390);
-        assert.notEqual(values['#services h2'].ink, values['#services h2'].surface[0]);
+        assert.notEqual(values['.final-cta h2'].ink, values['.final-cta h2'].surface[0]);
         const fresh = await page({ locale, dark: true, stored: { 'gary-jobs-theme': mode } });
         assert.deepEqual(palette(fresh.d, 390), values); fresh.dom.window.close();
       }
-      h.media.matches = false; h.media.listeners.forEach(fn => fn());
+      // Automatic follows the clock: light from 6:00 to 18:00.
+      h.w.Date.prototype.getHours = () => 12; h.w.dispatchEvent(new h.w.Event('focus'));
       assert.equal(h.d.documentElement.dataset.jobsTheme, 'light');
-      assert.deepEqual(palette(h.d, 390), MOBILE_LIGHT);
-      const title = h.d.querySelector('#services h2').textContent;
-      assert.match(title, locale === 'en' ? /More than a job match/ : /Hơn cả một công việc/);
-      assert.equal(h.d.querySelectorAll('.support-card').length, 3);
+      assert.deepEqual(palette(h.d, 390), LIGHT_BASELINE);
+      assert.match(h.d.querySelector('.final-cta h2').textContent, locale === 'en' ? /Your next chapter/ : /Chương mới của bạn/);
     } finally { h.dom.window.close(); }
   }
 });
 
-test('the three service cards localize labels and keep each distinct destination', async () => {
+test('every in-page link leads to a section that exists', async () => {
   for (const locale of ['en', 'vi']) {
     const h = await page({locale});
     try {
-      const cards = [...h.d.querySelectorAll('#services .support-card')];
-      assert.deepEqual(cards.map(card => card.querySelector('.support-category').textContent), locale === 'vi'
-        ? ['Hỗ trợ giấy tờ', 'Nhà ở', 'Hỗ trợ địa phương']
-        : ['Document support', 'Housing', 'Local assistance']);
-      const links = cards.flatMap(card => [...card.querySelectorAll('.support-site-link')]);
-      assert.deepEqual(links.map(link => link.href), ['https://visa.garyhome.vn/', 'https://garyhome.vn/']);
-      assert.ok(links.every(link => link.target === '_blank' && link.rel.includes('noopener')));
-      const dialog = h.d.querySelector('#detail-dialog');
-      for (const [index, id] of ['documents','housing','settling'].entries()) {
-        const button = cards[index].querySelector('button.support-cta');
-        assert.equal(cards[index].lastElementChild, button);
-        assert.ok(cards[index].querySelector('.support-icon svg[aria-hidden=true] path'));
-        button.click();
-        assert.equal(dialog.open, true);
-        assert.equal(dialog.querySelector('[data-action=service-enquiry]').dataset.id, id);
-      }
+      // A bare # is a link to the top of the page.
+      const links = [...h.d.querySelectorAll('a[href^="#"]:not([href="#"])')];
+      assert.ok(links.length > 8);
+      for (const link of links) assert.ok(h.d.getElementById(link.hash.slice(1)), `${locale}: "${link.textContent.trim()}" points to a missing ${link.hash}`);
     } finally { h.dom.window.close(); }
   }
-});
-
-test('service card layout reaches three, two and one columns and respects reduced motion', async () => {
-  const h = await page();
-  try {
-    const grid = h.d.querySelector('.support-grid'), card = grid.firstElementChild;
-    for (const [width, columns] of [[1440, /repeat\(3,/], [768, /repeat\(2,/], [320, /^minmax\(/]]) {
-      assert.match(cascade(h.d, width).value(grid, 'grid-template-columns'), columns);
-      assert.equal(cascade(h.d, width).value(card.querySelector('.support-cta'), 'margin-top'), 'auto');
-    }
-    const hover = new Set([card]);
-    assert.equal(cascade(h.d, 1440, {hover}).value(card, 'transform'), 'translateY(-3px)');
-    assert.equal(cascade(h.d, 1440, {hover, reducedMotion: true}).own(card).has('transform'), false);
-  } finally { h.dom.window.close(); }
 });
 
 test('floating contact has a mobile circle, a desktop pill and the same contact options in both languages', async () => {

@@ -126,3 +126,80 @@ test('permanent vacancy deletion is restricted to administrators and preserves r
   assert.equal((await claim('owner'))[0].id,uploading.id);
  }finally{await h.db.close();}
 });
+
+
+test('Jobs intake emails are claimed once by the worker for recruiters and administrators',async()=>{
+ const h=await setup();
+ try{
+  const vacancy=await h.publish('Intake email fixture');
+  await h.db.query("insert into public.jobs_candidates(id,full_name,email) values($1,'Fixture Candidate','candidate@example.test')",[ids.candidate]);
+  const application=(await h.db.query("insert into public.jobs_applications(candidate_id,vacancy_id,vacancy_title,client_request_id) values($1,$2,$3,gen_random_uuid()) returning id",[ids.candidate,vacancy.id,vacancy.title_en])).rows[0];
+  await assert.rejects(()=>h.as('recruiter',tx=>tx.query('select * from public.jobs_claim_intake_emails()')),forbidden);
+  await h.db.exec('set role service_role');
+  const rows=(await h.db.query('select * from public.jobs_claim_intake_emails()')).rows;
+  assert.ok(rows.every(row=>row.kind==='application'&&row.record_id===application.id));
+  assert.deepEqual(rows.map(row=>row.recipient).sort(),['admin@example.test','owner@example.test','recruiter@example.test']);
+  assert.equal((await h.db.query('select * from public.jobs_claim_intake_emails()')).rows.length,0);
+ }finally{await h.db.close();}
+});
+
+test('Jobs intake emails retry after a failure and stop once sent, withdrawn or no longer allowed',async()=>{
+ const h=await setup();
+ const worker=async(sql,params)=>{
+  await h.db.exec('set role service_role');
+  try{return (await h.db.query(sql,params)).rows;}finally{await h.db.exec('reset role');}
+ };
+ const claim=()=>worker('select * from public.jobs_claim_intake_emails()');
+ const finish=async(row,sent)=>(await worker('select public.jobs_finish_intake_email($1,$2,$3) as done',[row.id,row.lease,sent]))[0].done;
+ const makeDue=()=>h.db.exec("update jobs_private.jobs_intake_email_outbox set due_at=now()-interval '1 second'");
+ const minutesLeft=async row=>(await h.db.query('select round(extract(epoch from due_at-now())/60)::int as minutes from jobs_private.jobs_intake_email_outbox where id=$1',[row.id])).rows[0].minutes;
+ const names=rows=>rows.map(row=>row.recipient.split('@')[0]).sort();
+ const submit=request=>h.as('candidate',async tx=>(await tx.query('select * from public.jobs_submit_application(null,$1,$2,$3)',
+  [{full_name:'Fixture Candidate',consent:true},'I would like to apply.',request])).rows[0]);
+ try{
+  const request='52000000-0000-4000-8000-000000000001',application=await submit(request);
+  const first=await claim(),row=name=>first.find(item=>item.recipient===name+'@example.test');
+  assert.deepEqual(names(first),['admin','owner','recruiter']);
+  await submit(request);
+  assert.equal((await claim()).length,0,'a repeated request must not queue another email');
+
+  assert.equal(await finish({...row('admin'),lease:row('owner').lease},true),false,'only the holder of the lease may settle an email');
+  assert.equal(await finish(row('admin'),true),true);
+  assert.equal(await finish(row('owner'),false),true);
+  assert.equal(await minutesLeft(row('owner')),5);
+  assert.equal((await claim()).length,0,'a failed email waits before its next attempt');
+
+  // The recruiter's email was claimed but never settled, as if the sender had stopped halfway.
+  await makeDue();
+  const second=await claim();
+  assert.deepEqual(names(second),['owner','recruiter']);
+  assert.equal(await finish(second.find(item=>item.recipient==='owner@example.test'),false),true);
+  assert.equal(await minutesLeft(row('owner')),10,'each failure doubles the wait');
+  assert.equal(await finish(row('recruiter'),true),false,'an expired lease must not settle a newer attempt');
+
+  // Access is checked again just before sending, and a skipped email does not come back.
+  await h.db.query('update jobs_private.staff_members set active=false where user_id=$1',[ids.recruiter]);
+  await makeDue();
+  assert.deepEqual(names(await claim()),['owner']);
+  await h.db.query('update jobs_private.staff_members set active=true where user_id=$1',[ids.recruiter]);
+  await h.as('admin',tx=>tx.query("select * from public.jobs_transition_application($1,'withdrawn',null,$2)",[application.id,application.version]));
+  await makeDue();
+  assert.equal((await claim()).length,0,'a withdrawn application needs no email');
+  assert.deepEqual((await h.db.query(`select u.email,o.attempts,o.sent_at is not null as sent,o.skipped_at is not null as skipped
+   from jobs_private.jobs_intake_email_outbox o join auth.users u on u.id=o.recipient_id order by u.email`)).rows,[
+   {email:'admin@example.test',attempts:1,sent:true,skipped:false},
+   {email:'owner@example.test',attempts:3,sent:false,skipped:true},
+   {email:'recruiter@example.test',attempts:2,sent:false,skipped:true},
+  ]);
+
+  await submit('52000000-0000-4000-8000-000000000002');
+  await h.db.exec('update jobs_private.jobs_intake_email_outbox set attempts=8 where sent_at is null and skipped_at is null');
+  assert.equal((await claim()).length,0,'an address that keeps failing is given up after eight attempts');
+
+  const calls=['select * from public.jobs_claim_intake_emails()','select public.jobs_finish_intake_email(gen_random_uuid(),gen_random_uuid(),true)'];
+  const table='select * from jobs_private.jobs_intake_email_outbox';
+  for(const name of [null,'candidate','recruiter','admin'])for(const sql of [...calls,table])
+   await assert.rejects(()=>h.as(name,tx=>tx.query(sql)),forbidden,`${name??'a visitor'} must not run: ${sql}`);
+  await assert.rejects(()=>worker(table),forbidden,'the sender may only use its two functions');
+ }finally{await h.db.close();}
+});

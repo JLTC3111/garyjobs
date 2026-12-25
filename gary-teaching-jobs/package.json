@@ -13,10 +13,12 @@
     "test:db": "node --test tests/jobs-database.test.mjs tests/jobs-staff-management-db.test.mjs tests/jobs-vacancy-order-db.test.mjs"
   },
   "dependencies": {
+    "@netlify/blobs": "11.1.15",
     "@supabase/supabase-js": "2.118.0",
     "esbuild": "0.28.2",
     "imagescript": "3.20.5",
     "lucide-react": "^1.31.0",
+    "nodemailer": "11.1.0",
     "ogl": "1.0.11",
     "react": "19.3.1",
     "react-dom": "19.3.1"

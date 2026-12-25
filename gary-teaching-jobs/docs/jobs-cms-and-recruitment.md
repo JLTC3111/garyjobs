@@ -208,7 +208,7 @@ Database tests cover CMS capabilities, unrelated-app rejection, bilingual valida
 
 Final integration regressions also cover browser-history cancellation/confirmed CMS teardown, visible bilingual vacancy salaries, employer profile body/website/logo rendering, unsafe employer URL rejection, and attempts to archive a renamed working employer/category/location while its previous published slug is still referenced. The final local suite passes **22 tests**; the production build and `git diff --check` pass. These are local/mock/in-memory checks, not hosted deployment or real-browser acceptance.
 
-Current limits: recruitment history shows the latest 100 events/documents and 20 notes with explicit labels; content revision/media lists show the latest 100. The first release does not send transactional email, schedule interviews, run malware scans, expose an employer self-service portal, or implement privacy deletion automation. No live backend/SMTP/storage/browser deployment verification is claimed.
+Current limits: recruitment history shows the latest 100 events/documents and 20 notes with explicit labels; content revision/media lists show the latest 100. The first release does not send email to candidates, schedule interviews, run malware scans, expose an employer self-service portal, or implement privacy deletion automation. No live backend/SMTP/storage/browser deployment verification is claimed.
 
 ## Vacancy storage readiness hardening
 
@@ -246,3 +246,51 @@ update jobs_private.media_r2_settings set cms_enabled=true, avatar_enabled=true 
 6. Commit/push the `R2migration` branch and allow Netlify to redeploy. No additional Netlify variables are required. Validate the branch with separate testing data before merging. The same migrations, workers, cleanup configuration and provider activation will be required in production when its release is authorized.
 
 The deletion queue is intentionally governed by the database worker rather than a bucket-wide lifecycle rule, so retention starts only after a successful copy and source removal. Unregistered objects outside the project namespace, and objects whose stored identity does not match the registry, remain available for review. Physical bucket totals include both projects when the bucket is shared. Unregistered objects above the 10 MB application media limit require manual R2 review.
+
+## Email to staff about new applications
+
+Every active recruiter and administrator with a confirmed email address gets one email per new application. The email holds no candidate details, only a link to the applications page in the staff portal.
+
+`supabase/migrations/20261224082100_jobs_intake_emails.sql` puts one row per staff member in a private queue in the same transaction that saves the application. `netlify/functions/intake-email.mjs` empties the queue every five minutes and does nothing until `INTAKE_EMAIL_ENABLED` is `true`. Access is checked again just before sending, so somebody who has lost it, or an application that was withdrawn, is skipped. A failed email is tried again after 5, 10, 20, 40 and then 60 minutes, eight attempts in all.
+
+**To switch it on**
+
+1. Run the migration once in the SQL Editor of the Jobs production project. Do this shortly before step 3, because applications that arrive while sending is off wait in the queue and are all emailed later.
+2. In Netlify, add these settings to the Jobs project. Mark the key and the password as secret. The others may be marked too: Netlify normally stops a build when a value marked as secret also appears in the site's files, so `netlify.toml` lists them as exceptions.
+
+| Setting | Value |
+| --- | --- |
+| `INTAKE_EMAIL_SUPABASE_URL` | The address of the Jobs production project, the same as `supabaseUrl` in `dist/jobs-config.js` |
+| `INTAKE_EMAIL_SUPABASE_SECRET_KEY` | A secret API key of that same project |
+| `INTAKE_SMTP_HOST` | The mail server |
+| `INTAKE_SMTP_PORT` | `465`, `587` or `2525` |
+| `INTAKE_SMTP_USER` and `INTAKE_SMTP_PASSWORD` | The mail login |
+| `INTAKE_SMTP_FROM` | The sender address. The mail login must be allowed to send from it |
+
+3. Add `INTAKE_EMAIL_ENABLED` with the value `true`, then deploy again. New settings only reach the function with a new deploy.
+4. Send a test application, then open the `intake-email` function in Netlify and choose **Run now**. If no email arrives, its log shows why:
+
+| Log | Cause |
+| --- | --- |
+| No message | `INTAKE_EMAIL_ENABLED` is not exactly `true`, or nothing is waiting |
+| `Intake email configuration is incomplete` | A setting is missing, or the address, port or sender is not valid |
+| `Intake email queue could not be processed` | The Supabase key is wrong, or the migration has not been run |
+| `Intake email deliveries not confirmed` | The mail server refused or could not be reached |
+
+**To switch it off**, set `INTAKE_EMAIL_ENABLED` to `false` and deploy again. To drop the emails that are still waiting:
+
+```sql
+update jobs_private.jobs_intake_email_outbox set skipped_at=now() where sent_at is null and skipped_at is null;
+```
+
+**To remove it completely**, switch it off first, then run:
+
+```sql
+begin;
+drop trigger jobs_queue_intake_email on public.jobs_applications;
+drop function public.jobs_claim_intake_emails(), public.jobs_finish_intake_email(uuid,uuid,boolean),
+ jobs_private.jobs_queue_intake_email(), jobs_private.jobs_intake_email_recipients(text,uuid);
+drop table jobs_private.jobs_intake_email_outbox;
+notify pgrst,'reload schema';
+commit;
+```

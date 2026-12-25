@@ -548,12 +548,18 @@ test('vacancy workspace loading keeps Ripple through the request and sidebar usa
     url: 'https://jobs.garyhome.vn/portal.html?access=staff&view=cms',
     caps: {read: true},
     collections: [{kind: 'vacancy'}, {kind: 'employer'}],
-    mountCms(root) {
+    mountCms(root, {onNavigationChange}) {
+      let kind = 'vacancy';
       root.innerHTML = '<p data-cms>Vacancy table</p>';
       return {
         ready: new Promise(resolve => { releaseReady = resolve; }),
-        navigate() { return new Promise(resolve => { releaseNavigate = () => resolve(true); }); },
-        navigationState: () => ({kind: 'vacancy', view: 'content'}),
+        // Like the real CMS, announce the new section before its records arrive.
+        navigate(next) {
+          kind = next;
+          onNavigationChange({kind, view: 'content'});
+          return new Promise(resolve => { releaseNavigate = () => resolve(true); });
+        },
+        navigationState: () => ({kind, view: 'content'}),
         canLeave: () => true,
         destroy() {},
         setLanguage() {}
@@ -622,7 +628,7 @@ test('staff, talent, and in-portal vacancy fetches show one Ripple until they se
   let releaseStaff;
   const staff = bootPortal({
     url: 'https://jobs.garyhome.vn/portal.html?access=staff&view=staff',
-    caps: {read: true, manage_staff: true},
+    caps: {read: true, view_staff: true, manage_staff: true},
     mountStaffManagement(root) {
       root.innerHTML = '<p>Loading staff…</p><h1>Staff management</h1>';
       return {ready: new Promise(resolve => { releaseStaff = resolve; }), destroy() {}, setLanguage() {}};
