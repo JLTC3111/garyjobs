@@ -61,7 +61,7 @@
 .vacancy-hours { display: inline-flex; align-items: center; gap: 6px; }
 .vacancy-hours > .icon { width: 16px; height: 16px; flex: none; }
 .vacancy-workspace :is(input, select) {
-  border: 1px solid var(--jobs-line);
+  border: 1px solid var(--jobs-control-line);
   border-radius: 6px;
   padding: 8px 10px;
   background: var(--jobs-surface);
@@ -194,6 +194,7 @@ html[data-jobs-theme="dark"] .vacancy-workspace .vacancy-preferences select {
   --jobs-text-secondary: #4c6357;
   --jobs-muted: var(--jobs-text-secondary);
   --jobs-line: #cbd5c8;
+  --jobs-control-line: #668875;
   --jobs-accent: #3b6751;
   --jobs-action: #315a46;
   --jobs-check: #4d7a62;
@@ -207,6 +208,7 @@ html[data-jobs-theme="dark"] .vacancy-workspace .vacancy-preferences select {
   --jobs-text-secondary: #445b75;
   --jobs-muted: var(--jobs-text-secondary);
   --jobs-line: #c5d3e3;
+  --jobs-control-line: #5d80a8;
   --jobs-accent: #305d8e;
   --jobs-action: #244d81;
   --jobs-check: #426e8a;
@@ -412,6 +414,8 @@ html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-v
 }
 
 @media (max-width: 720px) {
+  /* iPhones zoom the page in when a field has smaller text. */
+  .vacancy-workspace .vacancy-preferences select, .vacancy-workspace :is(input, select) { font-size: 16px; }
   #vacancy-public-header { --vacancy-header-height: 60px; }
   #vacancy-public-header .nav-wrap { gap: 8px; }
   #vacancy-public-header .brand-logo { width: 106px; max-height: 48px; }
@@ -423,7 +427,7 @@ html[data-jobs-theme="dark"] body:has(> #detail-dialog .vacancy-workspace[data-v
 @media (max-width: 620px) {
   .vacancy-workspace-header { display: grid; gap: 4px; }
   .vacancy-preferences { flex-wrap: wrap; gap: 6px; }
-  .vacancy-preferences select { min-width: 0; max-width: 100%; padding-inline-start: 6px; font-size: .875rem; }
+  .vacancy-preferences select { min-width: 0; max-width: 100%; padding-inline-start: 6px; }
 }
 @media (max-height: 540px) {
   .vacancy-sidebar-actions { position: static; }

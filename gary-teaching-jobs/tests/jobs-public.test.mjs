@@ -940,6 +940,39 @@ test('standalone vacancies render employer, predefined bilingual filters and opt
  }finally{dom.window.close();}
 });
 
+test('the Locations shortcut opens the list of places and shows the vacancies of the one chosen',async()=>{
+ const content=structuredClone(records),second=structuredClone(records[3]);
+ content.push({id:'location-2',kind:'location',slug:'hai-phong',title_en:'Hai Phong',title_vi:'Hải Phòng'},{id:'location-3',kind:'location',slug:'da-nang',title_en:'Da Nang',title_vi:'Đà Nẵng'});
+ Object.assign(second,{id:'10000000-0000-4000-8000-000000000002',slug:'harbour-teacher',title_en:'Harbour city vacancy',title_vi:'Việc làm thành phố cảng'});second.data.location_slug='hai-phong';content.push(second);
+ const dom=await publicPage(content),w=dom.window,d=w.document;
+ try{
+  const opened=[],shown=[];
+  w.HTMLSelectElement.prototype.showPicker=function(){opened.push(this.id);};
+  w.HTMLElement.prototype.scrollIntoView=function(){shown.push(this.id);};
+  const press=(init={})=>{const event=new w.MouseEvent('click',{bubbles:true,cancelable:true,...init});d.querySelector('.jobs-hub a[href="#location"] svg').dispatchEvent(event);return event;};
+  const choose=value=>{d.querySelector('#location').value=value;d.querySelector('#location').dispatchEvent(new w.Event('change',{bubbles:true}));};
+  const grid=()=>d.querySelector('#job-grid').textContent,label=()=>d.querySelector('.active-filter span')?.textContent;
+
+  assert.equal(press().defaultPrevented,true);
+  assert.equal(d.activeElement.id,'location');assert.deepEqual(opened,['location']);
+  choose('hai-phong');
+  assert.match(grid(),/Harbour city vacancy/);assert.doesNotMatch(grid(),/New teacher vacancy/);
+  assert.equal(shown.at(-1),'opportunities');assert.match(label(),/All roles · Hai Phong$/);
+
+  press();choose('da-nang');
+  assert.match(label(),/All roles · Da Nang$/,'A place without a vacancy still has its name in the label');
+
+  // The search box itself still waits for the search button.
+  press();d.querySelector('#location').blur();choose('hanoi');
+  assert.match(label(),/Da Nang$/);
+  assert.equal(press({ctrlKey:true}).defaultPrevented,false,'Opening the link in a new tab is left to the browser');
+
+  // Safari has no showPicker for lists.
+  delete w.HTMLSelectElement.prototype.showPicker;d.activeElement.blur();
+  press();assert.equal(d.activeElement.id,'location');
+ }finally{w.close();}
+});
+
 test('unrelated misclassified taxonomy never appears as a public category filter and fixed labels take precedence',async()=>{
  const content=structuredClone(records);
  content.push({kind:'category',slug:'british-council',title_en:'british council',title_vi:'british coucil'});

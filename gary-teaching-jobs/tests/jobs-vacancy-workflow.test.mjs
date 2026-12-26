@@ -909,6 +909,46 @@ test('Jobs readiness migration preserves retry identity, schedules explicit dele
  }finally{await h.close();}
 });
 
+test('moving photos to R2 takes only copies the hourly check confirmed, keeps locations fixed afterwards, and can be undone',async()=>{
+ const h=await setup({protectedAdmin:true}),bucket='garyjobs-r2-vacancy-images';
+ const script=name=>readFile(new URL('../supabase/ops/'+name+'.sql',import.meta.url),'utf8');
+ const move=await script('move-vacancy-photos-to-r2'),undo=await script('undo-move-vacancy-photos-to-r2');
+ const photos=async()=>Object.fromEntries((await h.pg.query('select id,storage_provider||coalesce(storage_etag,\'\') as place from jobs_private.vacancy_images')).rows.map(row=>[row.id.slice(-1),row.place]));
+ const target=async()=>(await h.one('select provider,bucket from jobs_private.vacancy_image_storage_settings'));
+ const id=n=>'43000000-0000-4000-8000-00000000000'+n;
+ try{
+  const draft=await h.one('select * from public.jobs_cms_save($1,null)',[{...emptyEntry('vacancy'),slug:'r2-move',title_en:'R2 move',data:{hours:60}}]);
+  await h.pg.exec('reset role;alter table storage.objects add column metadata jsonb');
+  const add=(n,state='ready')=>h.pg.query("insert into jobs_private.vacancy_images(id,vacancy_id,uploaded_by,mime_type,size_bytes,width,height,state,attached_at) values($1,$2,$3,'image/webp',100,32,32,$4,now())",[id(n),draft.id,admin,state]);
+  const original=(n,etag)=>h.pg.query("insert into storage.objects(bucket_id,name,metadata) values('jobs-vacancy-images',$1,$2)",[id(n),{eTag:etag,size:100}]);
+  const listed=(n,etag,size=100,missing=null)=>h.pg.query('insert into jobs_private.vacancy_r2_inventory(bucket,object_key,size_bytes,etag,modified_at,cycle,missing_at) values($1,$2,$3,$4,now(),gen_random_uuid(),$5)',[bucket,id(n),size,etag,missing]);
+  for(const n of [1,2,3,4,5])await add(n);
+  await add(6,'discarding');
+  for(const n of [1,2,3,4,5,6])await original(n,'"sum-'+n+'"');
+
+  await assert.rejects(()=>h.pg.exec(move),/has not confirmed any copied photo/);await h.pg.exec('rollback');
+  assert.equal((await target()).provider,'supabase');assert.ok(Object.values(await photos()).every(place=>place==='supabase'));
+
+  await listed(1,'"sum-1"');await listed(2,'"other"');await listed(3,'"sum-3"',99);await listed(4,'"sum-4"',100,new Date());await listed(6,'"sum-6"');
+  await h.pg.query("insert into jobs_private.vacancy_r2_scans(bucket,failed_at,failure_code) values($1,now(),'forbidden')",[bucket]);
+  await assert.rejects(()=>h.pg.exec(move),/could not read the photos in R2/);await h.pg.exec('rollback');
+  assert.ok(Object.values(await photos()).every(place=>place==='supabase'),'nothing moves while the check is refused');
+  await h.pg.exec('update jobs_private.vacancy_r2_scans set failed_at=null,failure_code=null');
+  await h.pg.exec(move);
+  assert.deepEqual(await photos(),{1:'r2"sum-1"',2:'supabase',3:'supabase',4:'supabase',5:'supabase',6:'supabase'},'wrong checksum, wrong size, missing, never listed and discarded photos stay');
+  assert.deepEqual(await target(),{provider:'r2',bucket});
+  const {locator}=await h.one('select jobs_private.vacancy_image_locator(i) as locator from jobs_private.vacancy_images i where id=$1',[id(1)]);
+  assert.deepEqual([locator.provider,locator.bucket,locator.key,locator.object_id,locator.version,locator.etag],['r2',bucket,id(1),null,null,'"sum-1"'],'the same shape as a photo uploaded to R2');
+  await assert.rejects(()=>h.pg.query("update jobs_private.vacancy_images set storage_provider='supabase',storage_bucket='jobs-vacancy-images' where id=$1",[id(1)]),error=>error.code==='23514');
+
+  await h.pg.query("insert into jobs_private.vacancy_images(id,vacancy_id,uploaded_by,mime_type,size_bytes,width,height,state,storage_provider,storage_bucket,storage_etag) values($1,$2,$3,'image/webp',100,32,32,'ready','r2',$4,'\"new\"')",[id(7),draft.id,admin,bucket]);
+  await h.pg.exec(undo);
+  assert.deepEqual(await photos(),{1:'supabase',2:'supabase',3:'supabase',4:'supabase',5:'supabase',6:'supabase',7:'r2"new"'},'a photo uploaded straight to R2 stays there');
+  assert.deepEqual(await target(),{provider:'supabase',bucket:'jobs-vacancy-images'});
+  await assert.rejects(()=>h.pg.query("update jobs_private.vacancy_images set storage_provider='r2',storage_bucket=$2 where id=$1",[id(1),bucket]),error=>error.code==='23514');
+ }finally{await h.close();}
+});
+
 test('Jobs administrator can permanently delete a published vacancy from its editor',async()=>{
  const h=await setup();
  try{

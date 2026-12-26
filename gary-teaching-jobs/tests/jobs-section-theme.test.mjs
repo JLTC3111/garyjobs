@@ -412,6 +412,86 @@ test('recruitment text contrast and stacked layout survive desktop/mobile and li
  }
 });
 
+test('the search label and field outlines stay visible in both themes', async () => {
+ for(const dark of [false,true]){
+  const h=await page({dark});try{
+   h.d.querySelector('#keyword').value='science';
+   h.d.querySelector('#job-search').dispatchEvent(new h.w.Event('submit',{bubbles:true,cancelable:true}));
+   // The form opens on this page only while the vacancy list is unavailable. Otherwise the candidate portal takes over.
+   vm.runInContext('backendReady=false',h.dom.getInternalVMContext());
+   h.d.querySelector('.final-cta [data-action="apply"]').click();
+   for(const width of [360,768,1440]){
+    const paint=cascade(h.d,width),where=`${dark?'dark':'light'} ${width}`;
+    for(const selector of ['.active-filter','.active-filter button']){
+     const nodes=h.d.querySelectorAll(selector);assert.ok(nodes.length,selector);
+     for(const node of nodes)for(const surface of backgrounds(node,paint)){const ratio=contrast(rgba(paint.value(node,'color')),surface);assert.ok(ratio>=4.5,`${where} ${selector}: ${ratio.toFixed(2)}`);}
+    }
+    for(const selector of ['.keyword-field','.form-grid input','.form-grid select','.form-message textarea']){
+     const node=h.d.querySelector(selector);assert.ok(node,selector);
+     const line=rgba(paint.value(node,'border-color').match(/#[\da-f]{6}\b/i)[0]);
+     const ratio=Math.max(...[...backgrounds(node,paint),...backgrounds(node.parentElement,paint)].map(side=>contrast(line,side)));
+     assert.ok(ratio>=3,`${where} ${selector} outline: ${ratio.toFixed(2)}`);
+    }
+    assert.ok(parseFloat(paint.value(h.d.querySelector('.cta-inner>.eyebrow'),'font-size'))>=11,`${where} line above the last heading`);
+    if(width<=720)assert.equal(paint.value(h.d.querySelector('#location'),'font-size'),'16px','iPhones zoom in on fields with smaller text');
+   }
+   const select=h.d.querySelector('#location'),focused=cascade(h.d,360,{focus:new Set([select])});
+   assert.match(focused.value(select,'outline-color'),/^2px solid #/,'The Locations shortcut has a visible result in Safari too');
+  }finally{h.dom.window.close();}
+ }
+});
+
+test('the homepage explains the recruitment steps only once', async () => {
+ const h=await page();try{
+  assert.equal(h.d.querySelectorAll('ol.recruitment-journey').length,1);
+  assert.equal(h.d.querySelector('#how-it-works,[class*="process-"],.step-number'),null);
+  assert.doesNotMatch(base+theme,/\.process-(?:section|intro|grid|step)|\.step-number/,'No styles are left behind');
+ }finally{h.dom.window.close();}
+});
+
+test('small lines stay readable and small links are easy to tap', async () => {
+ for(const dark of [false,true]){
+  const h=await page({dark});try{
+   h.d.querySelector('#keyword').value='science';
+   h.d.querySelector('#job-search').dispatchEvent(new h.w.Event('submit',{bubbles:true,cancelable:true}));
+   for(const width of [360,768,1440]){
+    const paint=cascade(h.d,width),where=`${dark?'dark':'light'} ${width}`;
+    const up=(node,key)=>{for(;node;node=node.parentElement){const value=paint.value(node,key);if(value!=='transparent')return value;}return '';};
+    const size=node=>parseFloat(up(node,'font-size'));
+    for(const selector of ['.community-top .eyebrow','.faq-grid .eyebrow'])assert.ok(size(h.d.querySelector(selector))>=11,`${where} ${selector}`);
+    for(const selector of ['.jobs-footer>span','.life-bottom .handwritten','.skip-link'])for(const surface of backgrounds(h.d.querySelector(selector),paint)){
+     const ratio=contrast(rgba(up(h.d.querySelector(selector),'color')),surface);assert.ok(ratio>=4.5,`${where} ${selector}: ${ratio.toFixed(2)}`);
+    }
+    for(const selector of ['.jobs-footer .inline-link','.community-bottom .inline-link','.footer-bottom button','.footer-bottom a','.footer-column>a','.footer-link','.active-filter button'])for(const node of h.d.querySelectorAll(selector)){
+     const padding=paint.value(node,'padding').split(' '),line=parseFloat(up(node,'line-height'))||1.5;
+     const height=size(node)*line+parseFloat(padding[0])+parseFloat(padding[2]??padding[0]);
+     assert.ok(height>=(width<=720?38:30),`${where} ${selector} "${node.textContent.trim()}" is ${height.toFixed(0)}px tall`);
+    }
+   }
+  }finally{h.dom.window.close();}
+ }
+});
+
+test('fields use at least 16px text on phones, so iPhones do not zoom in', async () => {
+ const css=await readFile(new URL('jobs-vacancy-workspace.css',root),'utf8');
+ const phones=css.slice(css.indexOf('@media (max-width: 720px)'),css.indexOf('@media (max-height: 540px)'));
+ const extra=parse(css.match(/\.vacancy-share-link \{[^}]*\}/)[0]+phones);
+ const doc=new JSDOM('<div class="vacancy-workspace"><div class="vacancy-preferences"><select></select></div><div class="vacancy-share-link"><input></div></div><textarea class="email-copy-area"></textarea>').window.document;
+ sheets.push(...extra);
+ try{for(const width of [360,390,700])for(const node of doc.querySelectorAll('select,input,textarea'))assert.equal(cascade(doc,width).value(node,'font-size'),'16px',`${width} ${node.parentElement.className||node.className}`);}
+ finally{sheets.length-=extra.length;}
+});
+
+test('vacancy page fields keep a visible outline in every light reading style', async () => {
+ const css=await readFile(new URL('jobs-vacancy-workspace.css',root),'utf8');
+ assert.match(css,/\.vacancy-workspace :is\(input, select\) \{\s*border: 1px solid var\(--jobs-control-line\);/);
+ for(const style of ['warm-editorial','modern-slate']){
+  const block=css.match(new RegExp(`:where\\(html:not\\(\\[data-jobs-theme="dark"\\]\\)\\) \\.vacancy-workspace\\[data-vacancy-style="${style}"\\] \\{([^}]*)\\}`))[1];
+  const color=name=>rgba(block.match(new RegExp(`--jobs-${name}:\\s*(#[\\da-f]+)`,'i'))[1]);
+  for(const surface of ['bg','surface','raised'])assert.ok(contrast(color('control-line'),color(surface))>=3,`${style} ${surface}`);
+ }
+});
+
 test('footer social links inherit readable glyph, boundary and focus colors across live theme changes', async () => {
  const h=await page();
  try {
@@ -419,7 +499,7 @@ test('footer social links inherit readable glyph, boundary and focus colors acro
   assert.equal(links.length,3);
   assert.match(links[0].href,/facebook\.com/);
   assert.match(links[1].href,/zalo\.me/);
-  assert.match(links[2].href,/^mailto:/);
+  assert.equal(links[2].href,'mailto:info@garyagency.com');
   for(const mode of ['light','dark']){
    h.w.setGaryJobsTheme(mode);
    assert.deepEqual([...h.d.querySelectorAll('.footer-social a')],links);

@@ -15,6 +15,7 @@ html:has(.jobs-portal-body){scrollbar-color:var(--jobs-scrollbar) var(--jobs-por
 .jobs-portal-body input::placeholder,.jobs-portal-body textarea::placeholder{color:var(--jobs-portal-muted);opacity:1}
 .jobs-portal-body option{color:var(--jobs-portal-ink);background:var(--jobs-portal-surface)}
 .jobs-portal-body :is(a,.jobs-link-button){color:var(--jobs-portal-action)}
+.jobs-portal-body .skip-link{color:var(--jobs-action-ink)}
 .jobs-portal-body :is(button,input,select,textarea){accent-color:var(--jobs-portal-accent)}
 .jobs-portal-body input:disabled{background:var(--jobs-portal-soft);color:var(--jobs-portal-muted);opacity:1}
 .jobs-portal-body .gary-cms {

@@ -225,3 +225,41 @@ test('the public catalogue matches discovery under a smaller server cap and with
   assert.equal(catalogue.length,205);
  }
 });
+
+test('a returning tab checks a few columns and downloads the list again only after a change',async()=>{
+ const source=(await readFile(new URL('../dist/jobs-backend.js',import.meta.url),'utf8')).replace(/^import .*$/gm,'').replace(/^export /gm,'');
+ const row=n=>({id:'id-'+n,kind:'vacancy',title_en:'Role '+n,data:{hours:n},version:1,updated_at:'2026-12-0'+n,expires_on:'2027-02-01',vacancy_position:n});
+ let rows=[row(1),row(2),row(3)],reads=[],refuseCheck=false;
+ const client=createJobsPublicClient(createClient,async input=>{
+  const columns=new URL(input).searchParams.get('select');reads.push(columns==='*'?'list':'check');
+  if(columns!=='*'&&refuseCheck)return Response.json({code:'42703'},{status:400});
+  const page=columns==='*'?rows:rows.map(item=>Object.fromEntries(columns.split(',').map(name=>[name,item[name]])));
+  return Response.json(page,{headers:{'Content-Range':'0-'+(page.length-1)+'/'+page.length}});
+ });
+ const open=sessionStorage=>{const context=vm.createContext({AbortSignal,createClient:()=>({}),createJobsPublicClient:()=>client,jobsConfig:{},...vacancyOptions,...(sessionStorage?{sessionStorage}:{})});vm.runInContext(source,context);return context;};
+ const saved=new Map(),storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+ const load=async page=>{reads=[];return JSON.stringify(await page.publicContent());};
+
+ let page=open(storage);
+ assert.equal(await load(page),JSON.stringify(rows));assert.deepEqual(reads,['list']);
+ assert.equal(await load(page),JSON.stringify(rows),'the same text, so the page is not drawn again');assert.deepEqual(reads,['check']);
+ page=open(storage);await load(page);assert.deepEqual(reads,['check'],'a reload in the same tab keeps the list');
+
+ for(const change of [
+  ()=>{rows[1]={...rows[1],title_en:'Edited',version:2,updated_at:'2026-12-09'};},
+  ()=>{rows[1]={...rows[1],data:{},updated_at:'2026-12-10'};},
+  ()=>{rows[0]={...rows[0],expires_on:'2027-01-01'};},
+  ()=>{rows=[{...rows[1],vacancy_position:1},{...rows[0],vacancy_position:2},rows[2]];},
+  ()=>{rows=rows.slice(1);},
+  ()=>{rows=[...rows,row(4)];},
+  ()=>{rows=[];},
+ ]){
+  change();
+  assert.equal(await load(page),JSON.stringify(rows));assert.deepEqual(reads,['check','list'],change.toString());
+  await load(page);assert.deepEqual(reads,['check']);
+ }
+
+ refuseCheck=true;assert.equal(await load(page),JSON.stringify(rows));assert.deepEqual(reads,['check','list'],'a refused check falls back to the list');
+ const full={getItem:()=>null,setItem(){throw new Error('QuotaExceededError');}};
+ for(const blocked of [undefined,full]){page=open(blocked);await load(page);await load(page);assert.deepEqual(reads,['list']);}
+});

@@ -41,12 +41,25 @@ export function errorText(error,language='en'){
 }
 export async function capabilities(){return unwrap(await db.rpc('jobs_capabilities'));}
 let publicDb;
+// The published list is about 50 KB, and a tab reads it again each time the visitor returns.
+// Supabase has a small monthly limit, so the tab keeps the list and first asks for these few
+// columns. Publishing and photo removal set updated_at. An earlier expires_on can change alone.
+const keptListKey='gary-jobs-published-list',listMarks='id,version,updated_at,expires_on,vacancy_position';
+const marksOf=rows=>JSON.stringify(rows.map(row=>listMarks.split(',').map(name=>row[name]??null)));
+function keptList(){try{const rows=JSON.parse(sessionStorage.getItem(keptListKey));return Array.isArray(rows)?rows:null;}catch{return null;}}
 export async function publicContent(){
  publicDb??=createJobsPublicClient(createClient);
- const rows=[],signal=AbortSignal.timeout(8000);
+ const signal=AbortSignal.timeout(8000),kept=keptList();
+ if(kept&&await readPublished(listMarks,signal).then(rows=>marksOf(rows)===marksOf(kept),()=>false))return kept;
+ const rows=await readPublished('*',signal);
+ try{sessionStorage.setItem(keptListKey,JSON.stringify(rows));}catch{/* The page also works without a kept list. */}
+ return rows;
+}
+async function readPublished(columns,signal){
+ const rows=[];
  let hasDisplayOrder=true,total=null;
  const fetchPage=from=>{
-  const query=publicDb.from(hasDisplayOrder?'jobs_public_catalogue':'jobs_public_content').select('*',from===0?{count:'exact'}:{});
+  const query=publicDb.from(hasDisplayOrder?'jobs_public_catalogue':'jobs_public_content').select(columns,from===0?{count:'exact'}:{});
   if(hasDisplayOrder)query.order('vacancy_position',{ascending:true,nullsFirst:false});
   return query.order('published_at',{ascending:false}).order('id').range(from,Math.min(from+499,9999)).abortSignal(signal);
  };

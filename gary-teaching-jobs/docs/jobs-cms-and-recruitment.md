@@ -150,6 +150,21 @@ For an authorized isolated staging release, use this order:
 
 Local verification uses the targeted vacancy-image handler, editor and workflow tests with fake Auth/Storage and an ephemeral database. Hosted migration, secrets, Edge Function deployment, live R2 service validation and write-selection activation require separate authorization.
 
+### Moving the existing photos to R2
+
+Done in production on 26 December 2026. All 50 vacancy photos (5.5 MB) were copied to `garyjobs-r2-vacancy-images` under the same UUIDs, and `supabase/ops/move-vacancy-photos-to-r2.sql` then pointed their records to R2 and sent new uploads there. This keeps the photos out of Supabase's monthly traffic allowance. For that one update, the script turned off the rule that fixes a photo's location, and turned it on again.
+
+- **Key:** `JOBS_VACANCY_R2_ACCESS_KEY_ID` in the Edge Function secrets must be the same Access Key ID as `JOBS_CANDIDATE_R2_ACCESS_KEY_ID`. If it is wrong, R2 refuses the photo function and vacancy photos do not load.
+- **Check:** every hour, at 17 minutes past, the function lists the files in R2. This shows its last answer, which must have a file count in `"observed"` and no `"failed"`:
+
+  ```sql
+  select created, content from net._http_response where content like '%inventory%' order by created desc limit 1;
+  ```
+
+- **Undo:** `supabase/ops/undo-move-vacancy-photos-to-r2.sql` points the photos back to their originals in Supabase and sends new uploads there again. Photos uploaded to R2 after the move stay in R2.
+- **Originals:** they are still in the Supabase bucket `jobs-vacancy-images`. Deleting a moved photo in the portal removes the R2 file but not its original, so delete the originals once the undo is no longer needed.
+- **Staging** uses the same bucket and lists these photos as unregistered. Its media page cannot delete them.
+
 ### Staging validation runner
 
 `scripts/validate-vacancy-storage-staging.mjs` provides separate transport, seed, verification and cleanup commands for the isolated, migrated staging project. It rejects the Jobs production Supabase project, requires the configured staging project reference to match its API origin, checks that the Supabase media bucket is private, and uses only the named vacancy-image R2 bucket. The staging R2 bucket must have public access disabled, including any public development or custom domains.
@@ -222,7 +237,7 @@ The Jobs production browser configuration previously pointed directly at the sha
 
 ### Jobs R2 media management
 
-The five existing R2 buckets serve vacancy images, candidate CVs/documents, account and candidate photos, editorial CMS images and the private deletion queue. Keep every bucket private. Public CMS and published vacancy images are delivered through their stable Edge Function URLs. Existing Supabase objects retain their provider. The candidate, CMS, avatar and deletion keys include the Supabase project reference, so a shared physical bucket can safely be used by the staging and production databases. Vacancy keys retain their existing immutable UUIDs; unfamiliar UUIDs are retained for review.
+The five existing R2 buckets serve vacancy images, candidate CVs/documents, account and candidate photos, editorial CMS images and the private deletion queue. Keep every bucket private. Public CMS and published vacancy images are delivered through their stable Edge Function URLs. Existing Supabase objects retain their provider, except vacancy photos moved with the steps in "Moving the existing photos to R2". The candidate, CMS, avatar and deletion keys include the Supabase project reference, so a shared physical bucket can safely be used by the staging and production databases. Vacancy keys retain their existing immutable UUIDs; unfamiliar UUIDs are retained for review.
 
 Jobs Administrators can open **Content & media → Storage & Media Management** for registered counts, physical bucket scans, current providers, pending/recoverable files, missing files, review and deletion history. Candidate file names and account identities are omitted from the site-wide inventory. Protected Jobs Owners may run global cleanup and confirm review or deletion actions. The CMS delete action rejects references in drafts, public content and revision history. Explicit user deletion is permanent. Abandoned uploads and replaced account photos eligible for quarantine enter the private deletion bucket only after the copied bytes are verified. The worker expires a quarantined object seven days after verification and source removal.
 

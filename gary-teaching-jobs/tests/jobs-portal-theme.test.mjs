@@ -61,6 +61,11 @@ function palette(dark){const values={};for(const r of rules)if(r.selectorText===
 function resolve(value,p){return value.replace(/var\((--[\w-]+)\)/g,(_,key)=>{assert.ok(p[key],`missing ${key}`);return resolve(p[key],p);});}
 function luminance(value){return [1,3,5].map(i=>parseInt(value.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);}
 function contrast(a,b){const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+test('the skip link stays readable in both palettes',()=>{
+ const link=portalCss.indexOf('.jobs-portal-body :is(a,.jobs-link-button){'),skip=portalCss.indexOf('.jobs-portal-body .skip-link{color:var(--jobs-action-ink)}');
+ assert.ok(link>=0&&skip>link,'It comes after the general link colour, which has the same weight');
+ for(const dark of [false,true]){const p=palette(dark);assert.ok(contrast(resolve(p['--jobs-action-ink'],p),resolve(p['--jobs-portal-action'],p))>=4.5);}
+});
 test('portal semantic pairs and actual public vacancy metadata meet AA contrast in both palettes',()=>{
  for(const dark of [false,true]){
   const p=palette(dark),color=name=>resolve(p[name],p),mode=dark?'dark':'light';
@@ -75,7 +80,7 @@ test('portal semantic pairs and actual public vacancy metadata meet AA contrast 
  assert.match(publicCss,/\.job-tags>span \{ color:var\(--jobs-text-secondary\);background:var\(--jobs-soft\)/);
  assert.match(publicCss,/\.check-list>li,\.dialog-small,\.application-note,\.contact-options small/);
  assert.match(publicCss,/color:var\(--jobs-text-secondary\)/);
- assert.match(publicCss,/\.body-copy,\.section-intro,\.hero-description,\.dialog-intro,\.benefit-row p,\.process-step p,\.faq-item p,\.support-card p\) \{ color:var\(--jobs-text\)/);
+ assert.match(publicCss,/\.body-copy,\.section-intro,\.hero-description,\.dialog-intro,\.benefit-row p,\.faq-item p,\.support-card p\) \{ color:var\(--jobs-text\)/);
  for(const r of [...parse(componentCss),...parse(sidebarCss),...parse(cmsCss)])if(r.style)for(let i=0;i<r.style.length;i++){
   const property=r.style[i];if(property.startsWith('--'))continue;
   assert.doesNotMatch(r.style.getPropertyValue(property),/#[\da-f]{3,8}\b|\bwhite\b|\bblack\b/i,`${r.selectorText} ${property} must consume semantic roles`);

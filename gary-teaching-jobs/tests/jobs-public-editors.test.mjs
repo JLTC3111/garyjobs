@@ -30,7 +30,7 @@ test('fallback application composer resizes, maximizes and restores without repl
   assert.equal(d.getElementById('application-form'),form);assert.equal(form.elements.name,name);assert.equal(name.value,'A retained candidate');assert.equal(name.validationMessage,'Preserved field error');assert.equal(message.value,'My qualifications and teaching plans');assert.equal(d.getElementById('dialog-title'),title);
   dialog.querySelector('[data-gw-toggle]').click();assert.equal(dialog.classList.contains('gw-maximized'),false);assert.notEqual(dialog.style.getPropertyValue('--gw-width'),initialWidth);
   name.setCustomValidity('');form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
-  assert.equal(d.getElementById('email-fallback').hidden,false);assert.match(d.querySelector('.email-copy-area').value,/A retained candidate/);assert.match(d.querySelector('.email-copy-area').value,/My qualifications and teaching plans/);
+  assert.equal(d.getElementById('email-fallback').hidden,false);assert.match(d.querySelector('.email-copy-area').value,/^To: info@garyagency\.com\n/);assert.match(d.querySelector('.email-copy-area').value,/A retained candidate/);assert.match(d.querySelector('.email-copy-area').value,/My qualifications and teaching plans/);
   assert.equal(form.querySelector('.gw-editor-actions .form-submit').form,form);
  }finally{h.controller.destroy();h.dom.window.close();}
 });
