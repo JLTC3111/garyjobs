@@ -10,6 +10,8 @@ const cors = {
 };
 const json = (body, status = 200) => Response.json(body, {status, headers: {...cors, 'cache-control': 'no-store'}});
 const error = (code, status) => json({code}, status);
+// How long a visitor's link to a published R2 photo works. Browsers reuse it for half that time.
+const publicLinkSeconds = 600;
 
 function assetFrom(value, expectedId) {
   if (!value || typeof value.id !== 'string' || !idPattern.test(value.id) || value.key !== value.id || (expectedId && value.id !== expectedId) ||
@@ -132,6 +134,13 @@ export function vacancyImageHandler({url, publishableKey, serviceKey, cleanupKey
       if (request.headers.get('if-none-match') === headers.etag) return new Response(null, {status:304,headers});
       if (request.method === 'HEAD') {
         return new Response(null, {headers:{...headers, 'content-length':String(asset.size_bytes)}});
+      }
+      // Browsers fetch an R2 photo from R2 itself, because every byte sent from here counts
+      // towards Supabase's monthly traffic. This answer has no etag: a 304 would make the
+      // browser reuse an expired link.
+      if (asset.provider === 'r2') {
+        const link = await storage.signDownload(asset.ref, {expiresInSeconds:publicLinkSeconds});
+        return new Response(null, {status:302, headers:{...cors, location:link, 'cache-control':`private, max-age=${publicLinkSeconds / 2}`}});
       }
       return new Response(await storage.download(asset.ref, {signal:request.signal}), {headers});
     } catch (issue) { return issue?.code === 'not_found' ? error('not_found', 404) : error('unavailable', 503); }

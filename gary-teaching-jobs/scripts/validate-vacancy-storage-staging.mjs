@@ -151,7 +151,7 @@ export function createStagingApi(config, fetcher) {
   async function request(path, actor, init = {}) {
     const token = actor === 'owner' ? config.ownerToken : actor === 'denied' ? config.deniedToken : null;
     const headers = {apikey:config.publishableKey,...init.headers,...(token ? {authorization:`Bearer ${token}`} : {})};
-    return fetcher(new URL(path,config.origin),{...init,headers,redirect:'error'});
+    return fetcher(new URL(path,config.origin),{...init,headers,redirect:init.redirect ?? 'error'});
   }
   async function json(response,label) {
     check(response.ok,`${label} failed (HTTP ${response.status}).`);
@@ -312,16 +312,20 @@ export async function verifyFixture({api,config,storage,fetcher,manifest,persist
   try {
     record=await api.transition(record,'published');
     for (const [image,result] of [[legacy,legacyPreview],[next,r2Preview]]) {
-      const response=await api.edge({image:image.id});
+      let response=await api.edge({image:image.id},'anon',{redirect:'manual'});
+      if(image===next) {
+        check(response.status===302 && !response.headers.get('etag'),'The published R2 image was not delivered as a temporary link.');
+        response=await fetcher(signedLocation(config,refFor(config,image.provider,image.id),response.headers.get('location')),{redirect:'error'});
+      }
       check(response.ok && response.headers.get('content-type')===result.info.contentType && sameBytes(await boundedBytes(response.body,result.expected.length),result.expected),'Published image bytes or MIME do not match.');
-      const etag=response.headers.get('etag');
       const head=await api.edge({image:image.id},'anon',{method:'HEAD'});
+      const etag=head.headers.get('etag');
       check(head.ok && Number(head.headers.get('content-length'))===result.info.sizeBytes,'Published image HEAD metadata is incorrect.');
       check(etag && (await api.edge({image:image.id},'anon',{headers:{'if-none-match':etag}})).status===304,'Published image revalidation failed.');
     }
     check([401,403].includes((await api.edge({forget:next.id},'denied',{method:'POST'})).status),'Unauthorized permanent deletion was accepted.');
     record=await saveGallery(api,record,[legacy]);
-    check((await api.edge({image:next.id})).status===200,'The live R2 image disappeared before republishing.');
+    check((await api.edge({image:next.id},'anon',{redirect:'manual'})).status===302,'The live R2 image disappeared before republishing.');
     check((await api.edge({forget:next.id},'owner',{method:'POST'})).status===409,'A published R2 image was eligible for permanent deletion.');
     record=await api.transition(record,'published');
     check((await api.edge({image:next.id})).status===404,'The removed R2 image remains public.');
@@ -351,7 +355,7 @@ async function main() {
     const signals=[AbortSignal.timeout(20000)];
     const signal=init.signal || (input instanceof Request ? input.signal : null);
     if(signal)signals.push(signal);
-    return fetch(input,{...init,redirect:'error',signal:AbortSignal.any(signals)});
+    return fetch(input,{...init,redirect:init.redirect ?? 'error',signal:AbortSignal.any(signals)});
   };
   const system=createClient(config.origin,config.serviceKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:fetcher}});
   const {data:bucket,error}=await system.storage.getBucket(supabaseBucket);

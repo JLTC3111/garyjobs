@@ -332,3 +332,41 @@ test('abandoned R2 vacancy images go to quarantine; explicit forget continues di
  const forget=await handler(new Request(api+'/?forget='+id,{method:'POST',headers:{authorization:'Bearer fixture'}}));
  assert.equal(forget.status,200);assert.equal(quarantined,1);assert.equal(removed,1);assert.equal(confirmed,2);
 });
+
+test('a published R2 photo is answered with a short R2 link, and its bytes never pass through the function',async()=>{
+ const api='https://supabase.example.test',id='11000000-0000-4000-8000-000000000001',link='https://r2.example.test/signed';
+ const asset={id,key:id,mime_type:'image/webp',size_bytes:3,object_id:null,version:null,etag:'opaque'};
+ let provider='r2',storedEtag='opaque',live=true;
+ const signed=[];
+ const handler=vacancyImageHandler({url:api,publishableKey:'publishable',serviceKey:'server',cleanupKey:'disabled-test',
+  storage:{
+   async stat(ref){return {ref,sizeBytes:3,contentType:'image/webp',id:null,version:null,etag:storedEtag};},
+   async signDownload(ref,options){signed.push([ref.key,options]);return link;},
+   async download(ref){assert.equal(ref.provider,'supabase','R2 bytes must not be read for a visitor');return new Response(new Uint8Array([1,2,3])).body;},
+  },
+  async fetcher(url){assert.ok(url.endsWith('/jobs_vacancy_image_published_reference'));return Response.json(live?{...asset,provider,bucket:provider+'-photos'}:null);},
+ });
+ const get=(init)=>handler(new Request(api+'/?image='+id,init));
+
+ const answer=await get();
+ assert.equal(answer.status,302);assert.equal(answer.headers.get('location'),link);
+ assert.equal((await answer.arrayBuffer()).byteLength,0);
+ assert.deepEqual(signed,[[id,{expiresInSeconds:600}]]);
+ assert.equal(answer.headers.get('cache-control'),'private, max-age=300','a remembered link still works when it is reused');
+ assert.equal(answer.headers.get('etag'),null,'the link must not be revalidated after it expires');
+
+ const known=await get({headers:{'if-none-match':`"${id}"`}});
+ assert.equal(known.status,304,'a photo the browser already has is not downloaded again');
+ const head=await get({method:'HEAD'});
+ assert.equal(head.status,200);assert.equal(head.headers.get('content-length'),'3');
+
+ storedEtag='replaced';
+ assert.equal((await get()).status,503,'a replaced R2 file gets no link');
+ storedEtag='opaque';live=false;
+ assert.equal((await get()).status,404,'an unpublished photo gets no link');
+ assert.equal(signed.length,1);
+
+ live=true;provider='supabase';
+ const older=await get();
+ assert.equal(older.status,200);assert.equal((await older.arrayBuffer()).byteLength,3);
+});

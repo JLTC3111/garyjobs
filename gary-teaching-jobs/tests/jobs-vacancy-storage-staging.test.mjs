@@ -130,6 +130,10 @@ function fixtureWorkflow() {
       if(!image||!contains(live,query.image))return new Response(null,{status:404});
       const info=await f.storage.stat(image.ref),etag=`"${image.id}"`;
       if(options.headers?.['if-none-match']===etag)return new Response(null,{status:304});
+      if(image.ref.provider==='r2'&&options.method!=='HEAD'){
+        assert.equal(options.redirect,'manual');
+        return new Response(null,{status:302,headers:{location:f.signed(image.ref)}});
+      }
       const headers={etag,'content-type':info.contentType,'content-length':String(info.sizeBytes)};
       return new Response(options.method==='HEAD'?null:await f.storage.download(image.ref),{headers});
     },

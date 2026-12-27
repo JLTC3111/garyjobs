@@ -138,7 +138,7 @@ rollback;
 
 The `20261217062539_jobs_vacancy_image_storage_providers.sql` migration adds immutable provider/bucket locators to vacancy images, defaulting historical and legacy reservations to Supabase. New managed reservations read the private `jobs_private.vacancy_image_storage_settings` singleton. The initial setting selects Supabase. The image UUID remains the object key and the published image URL remains addressable by that UUID.
 
-The vacancy-image Edge Function uses the repository-local shared storage adapters and verifies uploaded metadata and storage identity before the service-only readiness transition. Staff previews require the current Jobs editor permission. Supabase preview grants also use the caller's Storage RLS context. R2 preview grants last 120 seconds. Both buckets remain private, with public images streamed through the existing published-snapshot check. Permanent deletion retains the protected Jobs administrator check and records a tokenized provider-specific claim. Uncertain deletions stay visible for retry with restoration disabled until the file outcome is reconciled.
+The vacancy-image Edge Function uses the repository-local shared storage adapters and verifies uploaded metadata and storage identity before the service-only readiness transition. Staff previews require the current Jobs editor permission. Supabase preview grants also use the caller's Storage RLS context. R2 preview grants last 120 seconds. Both buckets remain private. For a published R2 photo, the function checks the published snapshot and then sends the browser to a signed R2 link that lasts 10 minutes, and browsers may reuse that answer for 5 minutes. A photo stored in Supabase is still streamed through the function. Permanent deletion retains the protected Jobs administrator check and records a tokenized provider-specific claim. Uncertain deletions stay visible for retry with restoration disabled until the file outcome is reconciled.
 
 For an authorized isolated staging release, use this order:
 
@@ -152,7 +152,7 @@ Local verification uses the targeted vacancy-image handler, editor and workflow 
 
 ### Moving the existing photos to R2
 
-Done in production on 26 December 2026. All 50 vacancy photos (5.5 MB) were copied to `garyjobs-r2-vacancy-images` under the same UUIDs, and `supabase/ops/move-vacancy-photos-to-r2.sql` then pointed their records to R2 and sent new uploads there. This keeps the photos out of Supabase's monthly traffic allowance. For that one update, the script turned off the rule that fixes a photo's location, and turned it on again.
+Done in production on 26 December 2026. All 50 vacancy photos (5.5 MB) were copied to `garyjobs-r2-vacancy-images` under the same UUIDs, and `supabase/ops/move-vacancy-photos-to-r2.sql` then pointed their records to R2 and sent new uploads there. Moving the files alone does not keep the photos out of Supabase's monthly traffic allowance, because everything an Edge Function sends also counts. The function therefore has to answer with an R2 link, not with the photo itself. For that one update, the script turned off the rule that fixes a photo's location, and turned it on again.
 
 - **Key:** `JOBS_VACANCY_R2_ACCESS_KEY_ID` in the Edge Function secrets must be the same Access Key ID as `JOBS_CANDIDATE_R2_ACCESS_KEY_ID`. If it is wrong, R2 refuses the photo function and vacancy photos do not load.
 - **Check:** every hour, at 17 minutes past, the function lists the files in R2. This shows its last answer, which must have a file count in `"observed"` and no `"failed"`:

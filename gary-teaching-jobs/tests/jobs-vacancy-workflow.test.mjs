@@ -378,6 +378,7 @@ test('featured image migration works without the optional staff eligibility migr
 
 test('featured vacancy image survives drafts, replacement, archive, republication and removal',async()=>{
   const bucket='jobs-vacancy-images', r2Bucket='jobs-vacancy-images-r2', origin='https://supabase.example.test';
+  const signedSeconds=[];
   const supabaseFiles=new Map(), r2Files=new Map(), failRemoval=new Set(), progressSeen=[];
   let interruptFirstUpload=true;
   let h;
@@ -409,7 +410,7 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
         return new Response(item.body).body;
       },
       async signDownload(ref,options){
-        assert.equal(options.expiresInSeconds,120);
+        signedSeconds.push(options.expiresInSeconds);
         if(!files.has(ref.key))throw new StorageOperationError('not_found');
         return `${origin}/${provider}/${ref.key}`;
       },
@@ -598,7 +599,11 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     const gallery=vacancyCard(await published(),0,[],'vi');
     assert.deepEqual(gallery.images.map(image=>image.id),[second,first]);
     assert.equal(gallery.image.id,second);
-    assert.equal((await call('image='+second)).status,200);
+    const linked=await call('image='+second);
+    assert.equal(linked.status,302,'an R2 photo is fetched from R2, not through the function');
+    assert.equal(linked.headers.get('location'),`${origin}/r2/${second}`);
+    assert.deepEqual([...new Set(signedSeconds.slice(0,-1))],[120],'staff previews keep their two-minute links');
+    assert.equal(signedSeconds.at(-1),600,'a visitor gets a ten-minute link');
     assert.equal((await call('image='+first)).status,200);
     const secondHead=await call('image='+second,{method:'HEAD'});
     assert.equal(secondHead.status,200);assert.equal(secondHead.headers.get('content-type'),'image/webp');
@@ -633,9 +638,9 @@ test('featured vacancy image survives drafts, replacement, archive, republicatio
     await until(async()=>(await published()).data.vacancy_images?.length===1,'public gallery updated');
     await settle();
     assert.equal((await call('image='+first)).status,404);
-    assert.equal((await call('image='+second)).status,200);
+    assert.equal((await call('image='+second)).status,302);
     await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='supabase',bucket=$1 where singleton",[bucket]));
-    assert.equal((await call('image='+second)).status,200,'rollback of new uploads preserves existing published R2 images');
+    assert.equal((await call('image='+second)).status,302,'rollback of new uploads preserves existing published R2 images');
     await system('',()=>h.pg.query("update jobs_private.vacancy_image_storage_settings set provider='r2',bucket=$1 where singleton",[r2Bucket]));
     assert.deepEqual(progressSeen,[.5,.5]);
 
