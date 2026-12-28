@@ -19,7 +19,9 @@ export async function deliverIntakeEmails({rpc,send,from}){
   const template=templates[job.kind];
   let sent=false;
   if(template&&mailbox.test(job.recipient)){
-   const [english,vietnamese,link]=template;
+   const [english,vietnamese,list]=template;
+   // Open the application itself. Staff still have to sign in, and the ID says nothing about the candidate.
+   const link=/^[0-9a-f-]{36}$/i.test(job.record_id)?list+'&application='+job.record_id:list;
    try{
     const delivery=await send({
      from:{name:brand,address:from},

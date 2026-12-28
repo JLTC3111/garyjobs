@@ -1,6 +1,7 @@
 import {mountCandidateMedia} from './jobs-candidate-media.js';
 import {escapeText} from './jobs-public-content.js';
 import {isConflictResponse} from './conflict-response.js';
+import {attachEditorWorkspace} from './editor-workspace/index.js';
 import {
   applicationStage, candidateKey, normalizeEmail, showcaseReady, talentAvailability, talentPageSize, talentSpecialties, talentStages
 } from './jobs-talent-data.js';
@@ -9,8 +10,12 @@ const e = value => escapeText(value ?? '');
 const emptyFilters = {query:'', stage:'', location:'', specialty:'', min_experience:'', availability:''};
 const candidateFields = ['full_name','email','phone','location','specialty','experience_years','availability','stage','internal_note'];
 const publicFields = ['public_name','specialty_en','specialty_vi','story_en','story_vi'];
+const windowLabels = {
+  en: {expand:'Full screen', restore:'Exit full screen', resize:'Resize window'},
+  vi: {expand:'Toàn màn hình', restore:'Thoát toàn màn hình', resize:'Đổi kích thước cửa sổ'}
+};
 
-export function mountTalentPool(root, {adapter, language='en', canPublish=false, allowed=()=>true, notify=()=>{}, openApplication=()=>{}, candidateMedia}) {
+export function mountTalentPool(root, {adapter, language='en', canPublish=false, allowed=()=>true, notify=()=>{}, openApplication=()=>{}, candidateMedia, candidateId=''}) {
   const doc = root.ownerDocument, win = doc.defaultView;
   const t = (en,vi) => language === 'vi' ? vi : en;
   const label = (map,value) => Object.hasOwn(map,value) ? t(...map[value]) : t('Not recorded','Chưa ghi nhận');
@@ -31,7 +36,7 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
 
   let disposed=false, writable=false, loading=true, listError=false, records=[], total=0, page=0, view='list';
   let filters={...emptyFilters}, listRequest, profileRequest, writeRequest;
-  let mediaPage=null,mediaProfile=null;
+  let mediaPage=null,mediaProfile=null,photo={enabled:null,busy:true,uploading:false,error:''};
   let profile=null, mode='profile', opener=null, draft=null, baseline='', detailLoading=false, detailError='', busy=false;
   const active = () => !disposed && allowed();
 
@@ -40,15 +45,56 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
     <div class="talent-toolbar"><form class="talent-filters" data-talent-filters></form></div>
     <div class="talent-results-toolbar"><p class="talent-count" data-talent-count role="status" aria-atomic="true"></p><div class="talent-views" data-talent-views></div></div>
     <div data-talent-results></div><div class="talent-pagination" data-talent-pagination></div>
-    <dialog class="talent-dialog" aria-labelledby="talent-profile-title"><div data-talent-dialog-body></div></dialog>
+    <dialog class="talent-dialog" aria-labelledby="talent-profile-title">
+      <header class="talent-dialog-header"><h2 id="talent-profile-title" tabindex="-1"></h2>${action('close',t('Close','Đóng'))}</header>
+      <div data-talent-dialog-body></div></dialog>
   </section>`;
   const $ = selector => root.querySelector(selector);
-  const dialog = $('.talent-dialog');
+  const dialog = $('.talent-dialog'), dialogTitle = $('#talent-profile-title');
+  const dialogWindow = attachEditorWorkspace(dialog,{
+    key:'jobs-talent-profile', language:()=>language, labels:windowLabels, defaultWidth:768,
+    header:$('.talent-dialog-header'), body:$('[data-talent-dialog-body]')
+  });
 
   function portrait(row) {
     const initials = row.full_name.trim().split(/\s+/).slice(0,2).map(word=>[...word][0]).join('');
     return `<span class="talent-portrait" aria-hidden="true"><span>${e(initials)}</span>${row.portrait_url
       ? `<img src="${e(row.portrait_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}</span>`;
+  }
+
+  const hasFiles = row => Boolean(candidateMedia && (row.source==='applicant' || row.applicant_id));
+  // Waits for the private file service, and goes away if uploads are off.
+  const photoControl = () => `<div class="talent-photo" data-talent-photo>${action('photo',t('Add photo','Thêm ảnh'),'disabled')}
+    <input type="file" accept="image/jpeg,image/png,image/webp" hidden></div>`;
+
+  function syncPhoto() {
+    const control=$('[data-talent-photo]');
+    if(!control || !profile) return;
+    const button=control.querySelector('button');
+    control.hidden=photo.enabled===false;
+    button.disabled=busy || photo.busy;
+    button.textContent=photo.uploading ? t('Uploading photo…','Đang tải ảnh…')
+      : profile.portrait_url ? t('Change photo','Đổi ảnh') : t('Add photo','Thêm ảnh');
+    control.querySelector('[role=alert]')?.remove();
+    if(photo.error) {
+      const alert=doc.createElement('p');
+      alert.className='jobs-alert error';alert.setAttribute('role','alert');alert.textContent=photo.error;
+      control.append(alert);
+    }
+  }
+
+  async function change(event) {
+    if(!event.target.matches('[data-talent-photo] input') || !mediaPage || !active()) return;
+    const [file]=event.target.files, current=profile;
+    // Clear the picker so choosing the same file again still counts as a change.
+    event.target.value='';
+    if(!file || busy || photo.busy) return;
+    photo.uploading=true;photo.error='';
+    await mediaPage.uploadPortrait(file,message=>{photo.error=message;});
+    if(!active() || profile!==current) return;
+    photo.uploading=false;syncPhoto();
+    // Disabling the button during the upload drops keyboard focus in some browsers.
+    if([null,doc.body,dialog].includes(doc.activeElement)) $('[data-talent-photo] button')?.focus({preventScroll:true});
   }
 
   function renderHeader() {
@@ -211,50 +257,51 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
     if(!retainedMedia){mediaPage?.destroy();mediaPage=null;mediaProfile=null;}
     const title = mode==='candidate' ? profile ? t('Edit candidate','Sửa ứng viên') : t('Add candidate','Thêm ứng viên')
       : mode==='showcase' ? t('Edit story draft','Sửa bản nháp câu chuyện') : profile?.full_name || t('Candidate profile','Hồ sơ ứng viên');
-    const body = $('[data-talent-dialog-body]');
-    const restoreClose = body.contains(doc.activeElement) && doc.activeElement?.matches('[data-talent-action="close"]');
+    const body = $('[data-talent-dialog-body]'), close = $('[data-talent-action="close"]');
+    dialogTitle.textContent = title;
+    close.textContent = t('Close','Đóng');
+    close.disabled = busy;
     body.setAttribute('aria-busy',String(busy || detailLoading));
     const content = mode!=='profile' ? editor() : detailLoading ? `<p role="status">${t('Loading profile…','Đang tải hồ sơ…')}</p>` : !profile ? ''
       : `<div class="talent-profile-head">${portrait(profile)}<div>${badge(profile.stage)}
-        <p>${label(talentSpecialties,profile.specialty)}</p></div></div>
+        <p>${label(talentSpecialties,profile.specialty)}</p>${hasFiles(profile)?photoControl():''}</div></div>
         ${details([[t('Email','Email'),textOrMissing(profile.email)],[t('Phone','Điện thoại'),textOrMissing(profile.phone)],...stats(profile)])}
         ${profile.internal_note?`<section class="talent-private-note"><h3>${t('Private recruiter note','Ghi chú riêng của tuyển dụng')}</h3><p>${e(profile.internal_note)}</p></section>`:''}
         ${writable ? action('edit',t('Edit candidate','Sửa ứng viên')) : ''}
-        ${candidateMedia&&(profile.source==='applicant'||profile.applicant_id)?'<div data-talent-media></div>':''}
+        ${hasFiles(profile)?'<div data-talent-media></div>':''}
         ${applications(profile)}${showcase(profile)}`;
-    body.innerHTML = `<header class="talent-dialog-header"><h2 id="talent-profile-title" tabindex="-1">${e(title)}</h2>
-      ${action('close',t('Close','Đóng'),busy?'disabled':'')}</header>
-      ${detailError?`<p class="jobs-alert error" role="alert">${e(detailError)}</p>`:''}${content}`;
+    body.innerHTML = `${detailError?`<p class="jobs-alert error" role="alert">${e(detailError)}</p>`:''}${content}`;
     const mediaHost=body.querySelector('[data-talent-media]');
     if(mediaHost && retainedMedia && mediaPage) {
       mediaHost.replaceWith(retainedMedia);mediaPage.setLanguage(language);
     } else if(mediaHost && profile){
       const current=profile;mediaProfile=current;
+      photo={enabled:null,busy:true,uploading:false,error:''};
       mediaPage=mountCandidateMedia(mediaHost,{adapter:candidateMedia,candidateId:current.applicant_id||current.id,language,allowed:()=>active()&&dialog.contains(mediaHost)&&profile===current,notify,showPortrait:false,defaultKind:"portrait",showDisabled:true,
+        onState:state=>{Object.assign(photo,state);syncPhoto();},
         onChange:data=>{
-          const photo=data.portrait_url||current.legacy_portrait_url||'';
+          const url=data.portrait_url||current.legacy_portrait_url||'';
           const imageHost=body.querySelector('.talent-profile-head .talent-portrait');
           if(imageHost){
             const image=imageHost.querySelector('img');
             if(image)image.remove();
-            if(photo){const img=doc.createElement('img');img.src=photo;img.alt='';img.referrerPolicy='no-referrer';imageHost.append(img);}
+            if(url){const img=doc.createElement('img');img.src=url;img.alt='';img.referrerPolicy='no-referrer';imageHost.append(img);}
           }
-          if(current.portrait_url!==photo){
-            current.portrait_url=photo;
-            records=records.map(row=>candidateKey(row)===candidateKey(current)?{...row,portrait_url:photo}:row);
+          if(current.portrait_url!==url){
+            current.portrait_url=url;
+            records=records.map(row=>candidateKey(row)===candidateKey(current)?{...row,portrait_url:url}:row);
             // Update the visible card/row without replacing its focusable opener.
             const trigger=[...root.querySelectorAll('[data-talent-action=open]')].find(node=>node.dataset.talentId===candidateKey(current));
             const thumbnail=trigger?.closest('tr,.talent-card')?.querySelector('.talent-portrait');
             if(thumbnail){
               thumbnail.querySelector('img')?.remove();
-              if(photo){const img=doc.createElement('img');img.src=photo;img.alt='';img.referrerPolicy='no-referrer';thumbnail.append(img);}
+              if(url){const img=doc.createElement('img');img.src=url;img.alt='';img.referrerPolicy='no-referrer';thumbnail.append(img);}
             }
           }
         }});
     }
     if(busy) for(const button of body.querySelectorAll('button')) button.disabled=true;
-    if(focus) $('#talent-profile-title')?.focus({preventScroll:true});
-    else if(restoreClose) body.querySelector('[data-talent-action="close"]').focus({preventScroll:true});
+    if(focus) dialogTitle.focus({preventScroll:true});
   }
 
   function startEditor(next) {
@@ -271,12 +318,18 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
       || win.confirm(t('Discard unsaved edits?','Bỏ các thay đổi chưa lưu?')));
   }
 
+  function openDialog() {
+    dialog.showModal();
+    $('[data-talent-dialog-body]').scrollTop=0;
+    dialogTitle.focus({preventScroll:true});
+  }
+
   function resetDialog(restoreFocus=true) {
     profileRequest?.abort();
     mediaPage?.destroy();mediaPage=null;mediaProfile=null;
     dialog.close();
     profile=null; draft=null; detailError=''; detailLoading=false;
-    $('[data-talent-dialog-body]').replaceChildren();
+    $('[data-talent-dialog-body]').replaceChildren();dialogTitle.textContent='';
     if(restoreFocus) {
       const target = opener?.isConnected ? opener : $('#talent-title');
       target?.focus({preventScroll:true});
@@ -289,7 +342,7 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
     const request = new win.AbortController();
     profileRequest = request;
     opener=trigger; profile=null; mode='profile'; draft=null; detailError=''; detailLoading=true;
-    renderDialog(); dialog.showModal(); $('#talent-profile-title').focus({preventScroll:true});
+    renderDialog(); openDialog();
     try {
       const result=await adapter.profile(record,{writable,signal:request.signal});
       if(active()&&!request.signal.aborted) profile=result;
@@ -375,9 +428,10 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
       const record=records.find(row=>candidateKey(row)===target.dataset.talentId);
       if(record) void openProfile(record,target);
     }
-    if(key==='new' && writable){opener=target;profile=null;startEditor('candidate');dialog.showModal();$('#talent-profile-title').focus({preventScroll:true});}
+    if(key==='new' && writable){opener=target;profile=null;startEditor('candidate');openDialog();}
     if(key==='edit' && writable && profile && (mediaPage?.canLeave()??true)) startEditor('candidate');
     if(key==='draft' && (mediaPage?.canLeave()??true) && writable && canPublish && profile?.source==='talent' && profile.showcase?.status!=='published') startEditor('showcase');
+    if(key==='photo' && mediaPage?.canLeave()) $('[data-talent-photo] input').click();
     if(key==='close' && dismissAllowed()) resetDialog();
     if(key==='cancel' && dismissAllowed()){
       if(profile){mode='profile';draft=null;detailError='';renderDialog(true);}else resetDialog();
@@ -407,23 +461,27 @@ export function mountTalentPool(root, {adapter, language='en', canPublish=false,
   root.addEventListener('click',click);
   root.addEventListener('submit',submit);
   root.addEventListener('input',input);
+  root.addEventListener('change',change);
   root.addEventListener('error',imageError,true);
   dialog.addEventListener('cancel',cancel);
   win.addEventListener('beforeunload',beforeUnload);
   renderFilters();renderViews();
-  const ready=load();
+  // An application can link straight to its candidate. The first list also tells whether profiles can be edited.
+  const ready=load().then(()=>{if(candidateId && active()) void openProfile({id:candidateId,source:'applicant'},null);});
   return {
     ready, canLeave:dismissAllowed,
     setLanguage(value){
       const typed=readForm($('[data-talent-filters]'));
       language=value;renderHeader();renderFilters(typed);renderViews();renderResults();
       if(dialog.open) renderDialog();
+      dialogWindow.refresh();
     },
     destroy(){
       disposed=true;listRequest?.abort();profileRequest?.abort();writeRequest?.abort();
       if(dialog.open) resetDialog(false);
+      dialogWindow.destroy();
       root.removeEventListener('click',click);root.removeEventListener('submit',submit);
-      root.removeEventListener('input',input);root.removeEventListener('error',imageError,true);
+      root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('error',imageError,true);
       dialog.removeEventListener('cancel',cancel);win.removeEventListener('beforeunload',beforeUnload);
       records=[];root.replaceChildren();
     }

@@ -10,7 +10,7 @@ The configured Supabase origin is the existing Gary project, `duyiihsmaqfgwezmsn
 
 Roles:
 
-| Role | Content drafts/revisions/media | Publish/archive | Recruitment/candidate data |
+| Role | Content drafts/revisions/vacancy photos | Publish/archive | Recruitment/candidate data |
 |---|---|---|---|
 | editor | Yes | No | No |
 | publisher | Yes | Yes | No |
@@ -25,7 +25,7 @@ Only active Jobs memberships with verified Auth email are accepted. Jobs admins 
 The public Sign in menu and mobile navigation offer separate Candidate login and Staff login links. The portal also keeps both choices visible, like Home and Agency:
 
 - `/portal.html?access=candidate` opens candidate sign-in and My applications. An empty account explains where submissions will appear and offers Find vacancies and Introduce yourself actions.
-- `/portal.html?access=staff` opens staff sign-in without candidate registration. An assigned editor/publisher opens content management; a recruiter opens recruitment; an admin can use both.
+- `/portal.html?access=staff` opens staff sign-in without candidate registration. An assigned editor/publisher opens content management; a recruiter opens Applications; an admin can use both.
 - Existing `?view=cms` and `?view=applications` links select staff entry. Explicit `access=candidate` keeps the candidate area and lists only that account's applications, including when its owner also has a staff role.
 - Both entries use the same existing Gary Auth credentials. Sign-in accepts existing passwords; the 12-character minimum applies to new candidate passwords and password recovery. Staff entry does not grant membership or reuse another site's roles.
 - An account without Jobs membership sees Staff access not assigned. A permission-check failure has its own retry state and never grants access. Session validation has a visible loading state, a 12-second request timeout, and a retry action.
@@ -63,7 +63,7 @@ Draft save -> review -> publisher publish is enforced in the database, not just 
 
 Working drafts live in `jobs_cms_entries`. Public readers use `jobs_public_content` snapshots, and the database checks each new snapshot against the approved CMS version. Draft edits preserve the current published snapshot. Archive and hard deletion remove it. Every save, transition and restore records a revision. Writes require the expected version, so stale editors receive conflicts. Restoring a revision creates a fresh draft and version.
 
-Marketing image media is public in `jobs-media`, limited to JPEG/PNG/WebP/AVIF at 8 MiB, with both English and Vietnamese alt text. This library must never store CVs or other candidate documents.
+The Media Library was removed on 28 December 2026, because each section has its own upload. It was empty, and its table, upload code and buckets were deleted from the live server the same day. The `jobs-media` function stays: it serves account photos, the storage report and the cleanup. Employers have a logo link field but no upload.
 
 ## Recruitment and candidate flow
 
@@ -74,8 +74,16 @@ Marketing image media is public in `jobs-media`, limited to JPEG/PNG/WebP/AVIF a
 - Retrying the same request key returns the same application and does not create another event/application.
 - Candidate status, receipt and event history appear in My applications.
 - Private PDF/DOCX CVs up to 10 MiB use the `jobs-cv` bucket and 60-second signed reads. The upload reservation gives each application and file fingerprint a stable Storage path. Retrying the same file can register an upload that was already stored. The application receipt remains visible and the candidate can retry from its detail panel.
-- Recruiters can search role titles, filter by stage/assignee, paginate queues, transfer/unassign to active Jobs recruiters, add private notes, and move through allowed stages.
+- **Applications** and **Talent Pool** are listed under Recruitment for every staff role. Roles without recruitment access see an explanation instead of the page, and no candidate data is read.
+- **Applications** shows the list beside the open application, or one at a time on narrow screens. Recruiters search by candidate name, email, phone, role or receipt code, and filter by stage and person. Names and roles are found with or without accents, from the start of a word; one or two letters have to be a whole word in a role. A phone number is found with or without spaces and whether it starts with 0 or +84. Filters and sorting apply as they change and stay in the browser tab until sign-out.
+- The three totals count open applications with nobody assigned, applications from the last 7 days, and open applications that have waited 7 days or more. Choosing one filters the list to exactly those. Days are calendar days on the recruiter's own clock.
+- Ticked applications on one page can be assigned to one person together. Closed applications cannot be ticked. What could not be saved stays ticked, with the reason.
+- In an open application, the main button moves it to the next stage. Every stage change asks for confirmation first. The person assigned saves as soon as it changes. Notes show who wrote them and when. **History** lists each change of stage or person assigned. **Next application** opens the next one that still needs a decision. While the next page loads, the button says **Loading…**. If that fails, a message and **Try again** take its place and the open application stays.
+- The address holds the open application (`?access=staff&view=applications&application=<id>`), so links, reloads and the browser's Back button return to it. On narrow screens Back closes the application and shows the list.
+- The candidate profile window in Talent Pool can be resized or opened full screen on larger screens.
+- Staff without a **Jobs display name** appear as Recruitment team 1, 2 and so on. An administrator sets the name in Staff management. Own and protected accounts cannot be changed there.
 - Allowed progression: submitted -> screening -> shortlisted -> interview -> offer -> hired; rejection/withdrawal are allowed from open stages. Terminal outcomes cannot be arbitrarily rewritten. Assignment-only updates can retain the same stage. All transitions use expected versions and append events.
+- In the Talent Pool profile window, **Add photo** or **Change photo** beside the picture uploads a candidate photo in one step (JPG, PNG or WebP, up to 10 MB). It needs a candidate with a Jobs account. Earlier photos stay under **Private candidate files** until someone deletes them.
 - Candidate views cannot read recruitment notes or another candidate's records. Independent Home/Agency memberships cannot invoke CMS/recruitment writes.
 
 ## Honest unavailable state
@@ -232,21 +240,21 @@ The Jobs production browser configuration previously pointed directly at the sha
 - Netlify's production deployment retains the current production project and public key. For an isolated branch or deploy preview, set `JOBS_SUPABASE_URL` and `JOBS_SUPABASE_PUBLISHABLE_KEY` together in that branch's Builds environment. The build rejects missing values, a production project/key in a branch deployment, and secret API keys. Local Git branch builds enforce the isolated project requirement too. The generated configuration includes public values only. Run the existing `npm run build` as the Netlify build command.
 - The production provider migration `20261217062539_jobs_vacancy_image_storage_providers.sql` was absent in the last read-only check. Apply it before `20261220130236_jobs_vacancy_media_readiness.sql` in the intended isolated database. Both start with the Supabase provider selected and preserve existing objects.
 - The readiness migration adds idempotent upload request identities and SHA-256 evidence, active write leases, retryable deletion checkpoints, deletion receipts, and private inventory tables. R2 PUT requests sign their fixed content length. The Edge Function verifies R2 read-back bytes before confirming the reserved image, and an interrupted browser retry uses the same request identity and prepared bytes.
-- The protected Jobs administrator can open Vacancy Storage & Media Management in Vacancies or the Media Library. It includes registered media, R2 observations, missing files, removed/abandoned files, review, deletion history, search, pagination, inspection of registered photos, and held confirmation for cleanup or explicit permanent deletion. Recoverable removed photos continue to use the existing vacancy-editor restore action. A failed scan retains the preceding completed observation. Unexpected or retired objects seen in the bucket require review, since the bucket may be reused by a later deployment.
+- The protected Jobs administrator can open Vacancy Storage & Media Management inside **Administration → Storage & Media Management**. It includes registered media, R2 observations, missing files, removed/abandoned files, review, deletion history, search, pagination, inspection of registered photos, and held confirmation for cleanup or explicit permanent deletion. Photos marked Recoverable were removed before the permanent-deletion workflow below. They cannot be put back and stay until someone deletes them. A failed scan retains the preceding completed observation. Unexpected or retired objects seen in the bucket require review, since the bucket may be reused by a later deployment.
 - Deploy the updated `jobs-vacancy-image` Edge Function after the migrations. Configure its existing server-only `JOBS_VACANCY_IMAGE_CLEANUP_KEY` secret, and in the same Supabase project create the matching Vault secret `gary_jobs_vacancy_cleanup_key` and a Vault secret `gary_jobs_vacancy_cleanup_url` containing that project's full `https://<project-ref>.supabase.co/functions/v1/jobs-vacancy-image?cleanup=1` endpoint. Run `supabase/ops/schedule-jobs-vacancy-cleanup.sql` only after the intended project and activation have been authorized. It creates the hourly Jobs-specific cleanup job, including bounded R2 inventory scans when configured. The existing 24-hour abandoned-upload eligibility and protected permanent-deletion checks are preserved.
 
 ### Jobs R2 media management
 
-The five existing R2 buckets serve vacancy images, candidate CVs/documents, account and candidate photos, editorial CMS images and the private deletion queue. Keep every bucket private. Public CMS and published vacancy images are delivered through their stable Edge Function URLs. Existing Supabase objects retain their provider, except vacancy photos moved with the steps in "Moving the existing photos to R2". The candidate, CMS, avatar and deletion keys include the Supabase project reference, so a shared physical bucket can safely be used by the staging and production databases. Vacancy keys retain their existing immutable UUIDs; unfamiliar UUIDs are retained for review.
+The four R2 buckets serve vacancy images, candidate CVs/documents, account and candidate photos and the private deletion queue. Keep every bucket private. Published vacancy images are delivered through their stable Edge Function URLs. Existing Supabase objects retain their provider, except vacancy photos moved with the steps in "Moving the existing photos to R2". The candidate, avatar and deletion keys include the Supabase project reference, so a shared physical bucket can safely be used by the staging and production databases. Vacancy keys retain their existing immutable UUIDs; unfamiliar UUIDs are retained for review.
 
-Jobs Administrators can open **Content & media → Storage & Media Management** for registered counts, physical bucket scans, current providers, pending/recoverable files, missing files, review and deletion history. Candidate file names and account identities are omitted from the site-wide inventory. Protected Jobs Owners may run global cleanup and confirm review or deletion actions. The CMS delete action rejects references in drafts, public content and revision history. Explicit user deletion is permanent. Abandoned uploads and replaced account photos eligible for quarantine enter the private deletion bucket only after the copied bytes are verified. The worker expires a quarantined object seven days after verification and source removal.
+Protected Jobs Owners can open **Administration → Storage & Media Management** for registered counts, physical bucket scans, current providers, pending/recoverable files, missing files, review and deletion history. Candidate file names and account identities are omitted from the site-wide inventory. Every other staff role sees the menu item and a message that the section is off-limits. The `jobs-media` function and the database also refuse the report to them, including ordinary administrators. The "How cleanup works" chart in `dist/jobs-media-management.js` repeats the rules and schedules below, so update it when they change. Protected Jobs Owners may run global cleanup and confirm review or deletion actions. Explicit user deletion is permanent. Abandoned uploads and replaced account photos eligible for quarantine enter the private deletion bucket only after the copied bytes are verified. The worker expires a quarantined object seven days after verification and source removal.
 
 Apply `20261221155317_jobs_vacancy_permanent_photo_deletion.sql` and redeploy `jobs-vacancy-image` before releasing the permanent vacancy-photo deletion workflow. Deleting or replacing a vacancy photo updates the draft and the live gallery in a single transaction, preserving all other published fields. Deleting a live photo requires publisher access. The existing provider-specific worker immediately attempts permanent removal of the detached object and retries incomplete work on its existing schedule. Revision restoration preserves historical text while omitting deleted photos. No new secrets are needed.
 
 **Staging setup** (use the staging project ref `bcxhnggfycsjeqcdyysd`):
 
-1. Apply `20261220180150_jobs_candidate_media_r2.sql` if pending, followed by `20261220184826_jobs_media_management.sql`. Existing vacancy migrations must already be installed.
-2. Ensure the previous candidate and vacancy R2 server secrets are configured. The unified worker uses `JOBS_CANDIDATE_R2_ACCOUNT_ID`, `JOBS_CANDIDATE_R2_ACCESS_KEY_ID` and `JOBS_CANDIDATE_R2_SECRET_ACCESS_KEY` with read/write access to the five buckets. The vacancy worker continues using its `JOBS_VACANCY_R2_*` variables and requires access to the vacancy and deletion buckets. Create a new random `JOBS_MEDIA_CLEANUP_KEY` Edge Function secret of at least 32 characters.
+1. Apply `20261220180150_jobs_candidate_media_r2.sql` if pending, followed by `20261220184826_jobs_media_management.sql` and `20261228055041_jobs_media_library_removal.sql`. Existing vacancy migrations must already be installed.
+2. Ensure the previous candidate and vacancy R2 server secrets are configured. The unified worker uses `JOBS_CANDIDATE_R2_ACCOUNT_ID`, `JOBS_CANDIDATE_R2_ACCESS_KEY_ID` and `JOBS_CANDIDATE_R2_SECRET_ACCESS_KEY` with read/write access to the four buckets. The vacancy worker continues using its `JOBS_VACANCY_R2_*` variables and requires access to the vacancy and deletion buckets. Create a new random `JOBS_MEDIA_CLEANUP_KEY` Edge Function secret of at least 32 characters.
 3. Deploy `jobs-media` and redeploy `jobs-vacancy-image` from the Teaching Jobs directory. Deploy `jobs-candidate-media` if its previous version is missing. Deploy the existing `jobs-profile-avatar` function if the legacy Supabase avatar route is needed; staging did not have that function deployed at the time of this check.
 4. In Supabase Vault add `gary_jobs_media_cleanup_url` with the full staging `/functions/v1/jobs-media?cleanup=1` URL, and `gary_jobs_media_cleanup_key` with the matching cleanup key. Execute `supabase/ops/schedule-jobs-media-cleanup.sql`. Ensure the existing vacancy cleanup job has also been configured using its corresponding Vault secrets and `schedule-jobs-vacancy-cleanup.sql`.
 5. In the staging SQL Editor, activate the write providers:
@@ -255,16 +263,26 @@ Apply `20261221155317_jobs_vacancy_permanent_photo_deletion.sql` and redeploy `j
 update jobs_private.vacancy_image_storage_settings
 set provider='r2', bucket='garyjobs-r2-vacancy-images' where singleton;
 update jobs_private.candidate_media_settings set enabled=true where singleton;
-update jobs_private.media_r2_settings set cms_enabled=true, avatar_enabled=true where singleton;
+update jobs_private.media_r2_settings set avatar_enabled=true where singleton;
 ```
 
 6. Commit/push the `R2migration` branch and allow Netlify to redeploy. No additional Netlify variables are required. Validate the branch with separate testing data before merging. The same migrations, workers, cleanup configuration and provider activation will be required in production when its release is authorized.
 
 The deletion queue is intentionally governed by the database worker rather than a bucket-wide lifecycle rule, so retention starts only after a successful copy and source removal. Unregistered objects outside the project namespace, and objects whose stored identity does not match the registry, remain available for review. Physical bucket totals include both projects when the bucket is shared. Unregistered objects above the 10 MB application media limit require manual R2 review.
 
+### Removing the Media Library from another database
+
+The staging project still has its copy. To remove it there:
+
+1. Deploy `jobs-media`. It works before and after the database update.
+2. Apply `20261228055041_jobs_media_library_removal.sql`. It changes nothing if the library still holds a record or a file.
+3. Check that the Supabase bucket `jobs-media` is empty, then run `supabase storage rm -r ss:///jobs-media --remote=<project-ref> --experimental`. This command also deletes any files in the bucket.
+
+The R2 bucket `garyjobs-r2-jobs-media` was shared by both projects and is already deleted. Two mentions stay on purpose. The `jobs_storage_*_guard` rules still name the old bucket, because the same rules protect CVs. Gary Home's cleanup still lists `jobs_cms_media`, and skips a table that does not exist.
+
 ## Email to staff about new applications
 
-Every active recruiter and administrator with a confirmed email address gets one email per new application. The email holds no candidate details, only a link to the applications page in the staff portal.
+Every active recruiter and administrator with a confirmed email address gets one email per new application. The email holds no candidate details, only a link that opens that application in the staff portal after sign-in.
 
 `supabase/migrations/20261224082100_jobs_intake_emails.sql` puts one row per staff member in a private queue in the same transaction that saves the application. `netlify/functions/intake-email.mjs` empties the queue every five minutes and does nothing until `INTAKE_EMAIL_ENABLED` is `true`. Access is checked again just before sending, so somebody who has lost it, or an application that was withdrawn, is skipped. A failed email is tried again after 5, 10, 20, 40 and then 60 minutes, eight attempts in all.
 

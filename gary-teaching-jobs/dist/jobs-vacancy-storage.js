@@ -84,7 +84,7 @@ export function mountVacancyStorageManagement(root,{db,language='en',allowed=()=
   function render(){
     if(disposed)return;
     content.replaceChildren();content.setAttribute('aria-busy',String(busy));
-    const summary=element('p',t('Published photos and private drafts use verified vacancy references. Removed photos stay recoverable in the vacancy editor. Abandoned unattached uploads become eligible for cleanup after 24 hours.','Ảnh đã xuất bản và bản nháp riêng tư sử dụng tham chiếu đã xác minh. Ảnh đã gỡ còn có thể khôi phục trong trình chỉnh sửa. Tệp chưa gắn vào tin đủ điều kiện dọn dẹp sau 24 giờ.'),'cms-hint');
+    const summary=element('p',t('Published photos and private drafts use verified vacancy references. Photos removed from a vacancy are deleted permanently. Older ones marked Recoverable are no longer used and stay until you delete them. Abandoned unattached uploads become eligible for cleanup after 24 hours.','Ảnh đã xuất bản và bản nháp riêng tư sử dụng tham chiếu đã xác minh. Ảnh gỡ khỏi tin tuyển dụng sẽ bị xóa vĩnh viễn. Ảnh cũ có nhãn “Có thể khôi phục” không còn được dùng và được giữ lại cho đến khi bạn xóa. Tệp chưa gắn vào tin đủ điều kiện dọn dẹp sau 24 giờ.'),'cms-hint');
     content.append(summary);
     if(report){
       const overview=element('div',undefined,'jobs-storage-overview');
@@ -128,7 +128,7 @@ export function mountVacancyStorageManagement(root,{db,language='en',allowed=()=
     search.append(input,submit);search.addEventListener('submit',event=>{event.preventDefault();query=input.value.trim();offset=0;void operation('refresh');});
     content.append(search);
     if(!report)return;
-    if(view==='recovery')content.append(element('p',t('Restore removed photos from their vacancy editor. Pending uploads can be retried with the original file.','Khôi phục ảnh đã gỡ trong trình chỉnh sửa tin. Tệp đang chờ có thể tải lại bằng tệp gốc.'),'cms-hint'));
+    if(view==='recovery')content.append(element('p',t('Pending uploads can be retried with the original file.','Tệp đang chờ có thể tải lại bằng tệp gốc.'),'cms-hint'));
     const list=element('ul',undefined,'jobs-storage-list');
     for(const row of report.items){
       const item=element('li');
@@ -160,7 +160,7 @@ export function mountVacancyStorageManagement(root,{db,language='en',allowed=()=
   title.addEventListener('click',()=>{if(!panel.open&&!report&&!busy)void operation('refresh');});
   panel.addEventListener('toggle',()=>{if(panel.open&&!report&&!busy&&!failed)void operation('refresh');if(!panel.open){link=null;}});
   render();
-  return {setVisible(visible){root.hidden=!visible;},setLanguage(value){
+  return {setLanguage(value){
     language=value==='vi'?'vi':'en';number=new Intl.NumberFormat(language==='vi'?'vi-VN':'en');
     title.textContent=t('Vacancy Storage & Media Management','Quản lý kho ảnh tuyển dụng');
     if(!busy)feedback='';render();

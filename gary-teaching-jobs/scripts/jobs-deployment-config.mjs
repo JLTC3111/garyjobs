@@ -39,7 +39,7 @@ export function jobsDeploymentConfig(env = process.env) {
   if ((context === 'production' || !context && branch === 'main') && supabaseUrl !== productionUrl) {
     throw new Error('The Jobs production deployment must use the existing production project.');
   }
-  return {supabaseUrl,publishableKey,cvBucket:'jobs-cv',mediaBucket:'jobs-media',maxCvBytes:10*1024*1024,teacherShowcaseEnabled:false};
+  return {supabaseUrl,publishableKey,cvBucket:'jobs-cv',maxCvBytes:10*1024*1024,teacherShowcaseEnabled:false};
 }
 
 export async function writeJobsDeploymentConfig(env = process.env, destination = new URL('../dist/jobs-config.js', import.meta.url)) {

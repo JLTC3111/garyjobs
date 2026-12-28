@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import intakeEmail, {deliverIntakeEmails} from '../netlify/functions/intake-email.mjs';
 
-const job = (id, kind = 'application', recipient = 'staff@example.test') => ({id, kind, recipient, lease: 'lease-' + id});
+const application = '10000000-0000-4000-8000-000000000009';
+const job = (id, kind = 'application', recipient = 'staff@example.test') => ({id, kind, recipient, lease: 'lease-' + id, record_id: application});
 const settings = {
   INTAKE_EMAIL_ENABLED: 'true',
   INTAKE_EMAIL_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
@@ -33,7 +34,7 @@ async function runWith(values, fetch) {
 
 test('new-application emails settle each lease with its own result and carry no candidate details', async () => {
   const finished = [], messages = [];
-  const jobs = [job('1'), job('2'), job('3', 'unknown'), job('4', 'application', 'a@example.test,b@example.test')];
+  const jobs = [job('1'), {...job('2'), record_id: 'x&view=staff'}, job('3', 'unknown'), job('4', 'application', 'a@example.test,b@example.test')];
   const rpc = async (name, args) => {
     if (name === 'jobs_claim_intake_emails') return jobs;
     assert.equal(name, 'jobs_finish_intake_email');
@@ -53,8 +54,9 @@ test('new-application emails settle each lease with its own result and carry no 
   assert.equal(messages[0].text, [
     'New teaching job application. Open the staff portal to review it.',
     'Hồ sơ ứng tuyển giảng dạy mới. Mở cổng nhân viên để xem.',
-    'https://jobs.garyhome.vn/portal.html?access=staff&view=applications',
+    'https://jobs.garyhome.vn/portal.html?access=staff&view=applications&application=' + application,
   ].join('\n\n'));
+  assert.match(messages[1].text, /&view=applications$/, 'an unexpected ID falls back to the list');
 });
 
 test('an unacknowledged delivery stays pending and an invalid queue response fails', async () => {

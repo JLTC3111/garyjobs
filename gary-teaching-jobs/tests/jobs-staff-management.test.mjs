@@ -133,7 +133,7 @@ test('the directory leads with compact identities and actions gated by Jobs memb
   assert.equal(guide.open,true);
   guide.querySelector('summary').click();assert.equal(guide.open,false);
   assert.deepEqual([...guide.querySelectorAll('dt')].map(term=>term.textContent),['Editor','Publisher','Recruiter','Admin','No access']);
-  assert.match(guide.querySelectorAll('dd')[1].textContent,/Create and edit drafts.*upload media, publish and archive/);
+  assert.match(guide.querySelectorAll('dd')[1].textContent,/Create and edit drafts.*upload vacancy photos, publish and archive/);
   h.openAdd();
   assert.deepEqual(values(h.form.elements.role),['editor','publisher','recruiter']);
   assert.match(h.form.textContent,/only be granted by a protected Jobs owner/);
@@ -342,7 +342,7 @@ test('the portal gives Jobs staff a read-only directory and keeps management wit
   const h=await staffPortal({caps,view:'staff',staff:adapter});
   try{
    assert.equal(h.doc.querySelector('[data-view=staff]'),null);
-   assert.equal(h.doc.querySelector('[data-jobs-nav-group=administration]'),null);
+   assert.deepEqual([...h.doc.querySelectorAll('[data-jobs-nav-group=administration] [data-view]')].map(item=>item.dataset.view),['storage']);
    assert.equal(h.doc.querySelector('.jobs-staff-admin'),null,'a staff deep link without permission opens a permitted workspace instead');
    assert.equal(adapter.calls,2);
   }finally{await h.close();}

@@ -15,8 +15,8 @@ const COPY={
   adminOwnerOnly:'Administrator access can only be granted by a protected Jobs owner.',guideTitle:'Role permissions',
   roles:{editor:'Editor',publisher:'Publisher',recruiter:'Recruiter',admin:'Admin',none:'No access'},
   roleHelp:{
-   editor:'Create and edit drafts, submit content for review, restore revisions and upload media.',
-   publisher:'Create and edit drafts, submit content for review, restore revisions, upload media, publish and archive content. Archiving removes it from public view.',
+   editor:'Create and edit drafts, submit content for review, restore revisions and upload vacancy photos.',
+   publisher:'Create and edit drafts, submit content for review, restore revisions, upload vacancy photos, publish and archive content. Archiving removes it from public view.',
    recruiter:'Recruitment only. Manage applications, candidate details, CVs, stages, assignments and private notes.',
    admin:'All content and recruitment permissions, including staff management within the owner safeguards.',
    none:'Jobs keeps the suspended membership, history and recruitment assignments.'
@@ -54,8 +54,8 @@ const COPY={
   adminOwnerOnly:'Chỉ chủ sở hữu Jobs được bảo vệ mới có thể cấp quyền Quản trị viên.',guideTitle:'Quyền theo vai trò',
   roles:{editor:'Biên tập viên',publisher:'Người xuất bản',recruiter:'Chuyên viên tuyển dụng',admin:'Quản trị viên',none:'Không có quyền'},
   roleHelp:{
-   editor:'Tạo và chỉnh sửa bản nháp, gửi nội dung để duyệt, khôi phục phiên bản và tải tư liệu lên.',
-   publisher:'Tạo và chỉnh sửa bản nháp, gửi nội dung để duyệt, khôi phục phiên bản, tải tư liệu lên, xuất bản và lưu trữ nội dung. Nội dung được gỡ khỏi trang công khai khi lưu trữ.',
+   editor:'Tạo và chỉnh sửa bản nháp, gửi nội dung để duyệt, khôi phục phiên bản và tải ảnh tin tuyển dụng lên.',
+   publisher:'Tạo và chỉnh sửa bản nháp, gửi nội dung để duyệt, khôi phục phiên bản, tải ảnh tin tuyển dụng lên, xuất bản và lưu trữ nội dung. Nội dung được gỡ khỏi trang công khai khi lưu trữ.',
    recruiter:'Chỉ tuyển dụng. Quản lý hồ sơ ứng tuyển, thông tin ứng viên, CV, giai đoạn, phân công và ghi chú riêng tư.',
    admin:'Toàn bộ quyền nội dung và tuyển dụng, bao gồm quản lý nhân viên theo quy tắc bảo vệ của chủ sở hữu.',
    none:'Jobs giữ lại tư cách thành viên đã tạm ngưng, lịch sử và phân công tuyển dụng.'

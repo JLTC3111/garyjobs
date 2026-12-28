@@ -4,10 +4,10 @@
 
 The staff portal now uses a persistent, Jobs-specific left navigation panel. Candidate navigation remains the existing My applications experience. The public website is unchanged by this task.
 
-- Recruitment: Vacancies (CMS read capability), Recruitment applications (recruit capability).
+- Recruitment: Vacancies (CMS read capability), Applications and Talent Pool (listed for all staff; their content needs the recruit capability).
 - Directories: Employers, Job Categories, Locations (CMS read capability).
 - Guides & answers: Guides and FAQs (CMS read capability).
-- Content & media: Media Library (CMS read capability; existing upload authorization remains separate).
+- Administration: Staff management, and Storage & Media Management (listed for all staff; its tools need a Jobs owner). The Media Library and its Content & media group were removed on 28 December 2026.
 - Existing language, sign-out, and candidate/staff access controls remain accessible in the header/page chrome.
 
 No destination, API, permission, schema, authentication rule, validation rule, or publication workflow was added or removed. No Central Access Portal code is involved.

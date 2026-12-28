@@ -29,7 +29,7 @@ export function mountJobsStaffSidebar(doc=document){
  const summary=doc.getElementById('account-summary');
  const footer=doc.createElement('footer');
  footer.className='jobs-sidebar-account';
- const groupIds=['recruitment','directory','knowledge','media','administration'];
+ const groupIds=['recruitment','directory','knowledge','administration'];
  const defaultGroups=()=>Object.fromEntries(groupIds.map(name=>[name,true]));
  let storage,preferred={width:272,collapsed:false,groups:defaultGroups()};
  let drawer=null,drag=null,disposed=false,activeLink=null,tabletExpanded=false;

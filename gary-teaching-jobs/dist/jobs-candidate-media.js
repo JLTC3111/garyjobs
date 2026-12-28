@@ -43,18 +43,22 @@ export function openPrivateMedia(doc,url) {
   link.href=target.href;link.target='_blank';link.rel='noopener noreferrer';link.click();
 }
 
-export function mountCandidateMedia(root,{adapter,candidateId,language='en',allowed=()=>true,onChange=()=>{},onMutate=()=>{},notify=()=>{},showPortrait=true, defaultKind="document", showDisabled=false}) {
+export function mountCandidateMedia(root,{adapter,candidateId,language='en',allowed=()=>true,onChange=()=>{},onMutate=()=>{},onState=()=>{},notify=()=>{},showPortrait=true, defaultKind="document", showDisabled=false}) {
   const doc=root.ownerDocument;
   let disposed=false,busy=false,data=null,error='',loading=true;
   const active=()=>!disposed&&root.isConnected&&allowed();
   const t=(en,vi)=>language==='vi'?vi:en;
-  const problem=error=>error.message==='jobs.media_invalid'
-    ?t('Choose a supported file up to 10 MB.','Chọn tệp được hỗ trợ tối đa 10 MB.')
+  const problem=(error,photo=false)=>error.message==='jobs.media_invalid'
+    ?photo?t('Choose a JPG, PNG or WebP photo up to 10 MB.','Chọn ảnh JPG, PNG hoặc WebP tối đa 10 MB.')
+      :t('Choose a supported file up to 10 MB.','Chọn tệp được hỗ trợ tối đa 10 MB.')
+    :error.message==='jobs.photo_superseded'
+      ?t('This photo was uploaded before, so the newer one is still shown. Delete the newer photo below to use this one.','Ảnh này đã được tải lên trước đây nên hồ sơ vẫn hiện ảnh mới hơn. Hãy xóa ảnh mới hơn ở bên dưới để dùng ảnh này.')
     :error.message==='jobs.media_busy'
       ?t('An upload is still reserved. Retry after its reservation expires (up to 10 minutes).','Tệp đang được giữ chỗ. Thử lại sau khi hết hạn (tối đa 10 phút).')
       :t('Could not complete the private file operation. Try again.','Không thể hoàn tất thao tác tệp riêng tư. Hãy thử lại.');
   function render(){
     if(!active())return;
+    onState({enabled:data?data.enabled===true:null,busy:busy||loading});
     if(!showDisabled&&((!loading&&!data&&!error)||(data && !data.enabled && !data.items.length))){root.replaceChildren();return;}
     const previousFile=root.querySelector('input[name=file]');
     const previousKind=root.querySelector('select[name=kind]')?.value||defaultKind;
@@ -80,12 +84,25 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
     data=await adapter.list(candidateId);
     if(active())onChange(data);
   }
-  async function run(operation,successMessage=''){
+  async function run(operation,successMessage='',onPhotoError){
     if(busy||!active())return;
     busy=true;error='';render();
     try { await operation();if(active()&&successMessage)notify(successMessage); }
-    catch(failure){if(active())error=problem(failure);}
+    catch(failure){
+      if(active()){if(onPhotoError)onPhotoError(problem(failure,true));else error=problem(failure);}
+    }
     finally {busy=false;loading=false;render();}
+  }
+  // The profile header uploads a photo without the form below it, and shows its own errors.
+  function uploadPortrait(file,onPhotoError){
+    return run(async()=>{
+      const saved=await adapter.upload({candidateId,kind:'portrait',file});
+      await refresh();
+      if(active())onMutate();
+      // The server keeps one copy of identical files, so an older photo does not become the newest again.
+      const [shown]=data.items.filter(row=>row.kind==='portrait'&&row.state==='ready').sort((a,b)=>Date.parse(b.ready_at)-Date.parse(a.ready_at));
+      if(saved?.id&&shown&&shown.id!==saved.id)throw new Error('jobs.photo_superseded');
+    },t('Profile photo saved.','Đã lưu ảnh hồ sơ.'),onPhotoError);
   }
   async function initialize(){
     try{
@@ -125,5 +142,5 @@ export function mountCandidateMedia(root,{adapter,candidateId,language='en',allo
   function change(event){if(event.target.matches('select[name=kind]'))updateAccept();}
   root.addEventListener('submit',submit);root.addEventListener('click',click);root.addEventListener('change',change);
   const ready=initialize();
-  return {ready,refresh:()=>data?run(refresh):Promise.resolve(),canLeave:()=>!busy,setLanguage(value){language=value;render();},destroy(){disposed=true;root.removeEventListener('submit',submit);root.removeEventListener('click',click);root.removeEventListener('change',change);}};
+  return {ready,uploadPortrait,refresh:()=>data?run(refresh):Promise.resolve(),canLeave:()=>!busy,setLanguage(value){language=value;render();},destroy(){disposed=true;root.removeEventListener('submit',submit);root.removeEventListener('click',click);root.removeEventListener('change',change);}};
 }

@@ -1,4 +1,3 @@
-import {cmsMediaUrl,jobsMediaConfig,uploadJobsCmsMedia} from './jobs-media-api.js';
 import {createCandidateMediaAdapter} from './jobs-candidate-media.js';
 import {createClient} from './vendor/supabase.js';
 import {jobsConfig} from './jobs-config.js';
@@ -8,7 +7,6 @@ import {attachCv, validateCv as validateCvFile} from './jobs-cv.js';
 import {contentValidationError,createJobsPublishingAdapter} from './jobs-publishing-adapter.js';
 import {categoryOptions, locationOptions} from './jobs-vacancy-options.js';
 import {forgetVacancyImage, mountVacancyImageEditor, previewVacancyImage, settleVacancyPhotos, uploadVacancyImage, vacancyImageErrorText} from './jobs-vacancy-image.js';
-import {editorialPhoto,optimizeImage} from './image-optimization.js';
 // Observe only this app's data/Storage denials; Auth login failures are unrelated.
 async function permissionFetch(input,options){
  const response=await globalThis.fetch(input,options);
@@ -110,7 +108,6 @@ export function createCmsAdapter(){return {
   } catch {}
   return {...result,pending};
  },
- mediaPolicy:{mimeTypes:['image/jpeg','image/png','image/webp','image/avif'],maxBytes:8388608},
  mountVacancyImage(root, options){
   return mountVacancyImageEditor(root,{
    ...options,
@@ -137,17 +134,6 @@ export function createCmsAdapter(){return {
  async withdraw(id,{expectedVersion}={}){
   const record=unwrap(await db.rpc('jobs_cms_withdraw',{p_id:id,p_expected_version:expectedVersion}));
   return {...record,jobs_public_content:null};
- },
- async listMedia(){return unwrap(await db.from('jobs_cms_media').select('*').order('created_at',{ascending:false}).limit(100)).map(r=>({...r,url:r.storage_provider==='r2'?cmsMediaUrl(r.id):db.storage.from(jobsConfig.mediaBucket).getPublicUrl(r.object_path).data.publicUrl}));},
- async uploadMedia(file,metadata={}){
-  if(!['image/jpeg','image/png','image/webp','image/avif'].includes(file.type)||file.size<1||file.size>8388608)throw new Error('Choose an image under 8 MB.');
-  const user=(await db.auth.getUser()).data.user;if(!user)throw new Error('Sign in again.');
-  const {body,extension}=await optimizeImage(file,editorialPhoto);
-  if((await jobsMediaConfig(db)).cms)return uploadJobsCmsMedia(db,file,body,metadata);
-  const path=`${user.id}/${crypto.randomUUID()}.${extension}`;
-  unwrap(await db.storage.from(jobsConfig.mediaBucket).upload(path,body,{upsert:false,contentType:body.type,cacheControl:'86400'}));
-  const r=unwrap(await db.from('jobs_cms_media').insert({object_path:path,file_name:file.name.slice(0,200),mime_type:body.type,size_bytes:body.size,alt_en:String(metadata.alt_en||'').trim(),alt_vi:String(metadata.alt_vi||'').trim()}).select().single());
-  return {...r,url:db.storage.from(jobsConfig.mediaBucket).getPublicUrl(path).data.publicUrl};
  }
 };}
 export function validateCv(file){return validateCvFile(file);}

@@ -7,6 +7,7 @@ import {JSDOM} from 'jsdom';
 import {bindFeedbackDom} from './helpers/feedback-dom.mjs';
 import {mountJobsAccountMenu} from '../dist/jobs-account-menu.js';
 import {mountJobsProfileAvatar} from '../dist/jobs-profile-avatar.js';
+import {forgetApplications,mountApplications} from '../dist/jobs-applications.js';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const candidate={id:'10000000-0000-4000-8000-000000000001',email:'candidate@example.test'};
@@ -55,6 +56,7 @@ async function portal({access,view,user=candidate,caps={},getUser,getCapabilitie
   return {canLeave:()=>true,destroy:()=>{calls.destroy++;root.replaceChildren();},setLanguage(){}};
  };
  w.applicationList=async options=>{calls.applications++;calls.applicationOptions.push(options);return {records:[],total:0};};
+ Object.assign(w,{mountApplications,forgetApplications,staffApplicationList:options=>w.applicationList(options),applicationCounts:async()=>null,applicationTotal:async()=>0});
  w.uploadCv=async()=>{};w.transitionApplication=async()=>{};w.submitApplication=async()=>({});
  const source=(await readFile(new URL('../dist/jobs-portal.js',import.meta.url),'utf8')).split('\n').filter(line=>!line.startsWith('import ')).join('\n');
  vm.runInContext(source,dom.getInternalVMContext());
@@ -98,10 +100,11 @@ test('staff entry opens content management for an authorized editor',async()=>{
   assert.equal(menu.hidden,false);
   assert.match(menu.textContent,/Staff · Editor/);
   assert.match(menu.textContent,/Staff Dashboard.*Candidate Dashboard/s);
-  assert.equal(h.w.document.querySelector('[data-collection="media"]').getAttribute('aria-label'),'Media Library');
+  assert.equal(h.w.document.querySelector('[data-collection="media"]'),null);
+  assert.equal(h.w.document.querySelector('[data-view="storage"]').getAttribute('aria-label'),'Storage & Media Management');
   h.w.document.querySelector('#portal-language').click();
   assert.match(menu.textContent,/Bảng điều khiển nhân viên.*Bảng điều khiển ứng viên/s);
-  assert.equal(h.w.document.querySelector('[data-collection="media"]').getAttribute('aria-label'),'Thư viện tư liệu');
+  assert.equal(h.w.document.querySelector('[data-view="storage"]').getAttribute('aria-label'),'Quản lý kho và tư liệu');
   assert.match(h.w.document.querySelector('#workspace-view').textContent,/Private CMS workspace/);
   assert.ok(visible(h.w.document.querySelector('#portal-access')));
   assert.equal(h.calls.applications,0);
@@ -113,20 +116,42 @@ test('staff entry opens recruitment for a recruiter without CMS permission',asyn
  const h=await portal({access:'staff',caps:{recruit:true,role:'recruiter'}});
  try{
   await h.settle();
-  assert.equal(h.w.document.querySelector('[data-view="applications"] .jobs-nav-label').textContent,'Recruitment');
-  assert.match(h.w.document.querySelector('#workspace-view').textContent,/Recruitment workspace/);
+  assert.equal(h.w.document.querySelector('[data-view="applications"] .jobs-nav-label').textContent,'Applications');
+  assert.equal(h.w.document.querySelector('#workspace-view h1').textContent,'Applications');
   assert.equal(h.calls.cms,0);
   assert.equal(h.calls.applications,1);
   assert.ok(h.calls.rpc.includes('jobs_staff_directory'));
   h.w.document.querySelector('#portal-language').click();
   await h.settle();
-  assert.equal(h.w.document.querySelector('[data-view="applications"] .jobs-nav-label').textContent,'Tuyển dụng');
-  assert.match(h.w.document.querySelector('#workspace-view').textContent,/Không gian tuyển dụng/);
+  assert.equal(h.w.document.querySelector('[data-view="applications"] .jobs-nav-label').textContent,'Hồ sơ ứng tuyển');
+  assert.equal(h.w.document.querySelector('#workspace-view h1').textContent,'Hồ sơ ứng tuyển');
   h.w.document.querySelector('[data-view="vacancy-order"]').click();
   await h.settle();
   assert.equal(h.calls.cms,0);
   assert.equal(h.w.document.querySelector('.jobs-vacancy-order').dataset.orderReadOnly,'true');
   assert.equal(h.w.document.querySelector('.jobs-vacancy-order').hidden,false);
+ }finally{h.dom.window.close();}
+});
+
+test('staff without recruitment access find both recruitment pages, with an explanation and no private data',async()=>{
+ const h=await portal({access:'staff',caps:{read:true,edit:true,role:'editor'}});
+ const doc=h.w.document;
+ try{
+  await h.settle();
+  assert.equal(h.calls.cms,1,'their own workspace still opens first');
+  for(const [view,en,vi] of [['applications','Applications','Hồ sơ ứng tuyển'],['talent','Talent Pool','Nguồn ứng viên']]){
+   doc.querySelector(`[data-jobs-nav-group=recruitment] [data-view="${view}"]`).click();
+   await h.settle();
+   assert.equal(new URL(h.w.location.href).searchParams.get('view'),view);
+   assert.equal(doc.querySelector('#workspace-view h1').textContent,en);
+   assert.match(doc.querySelector('#workspace-view').textContent,/You do not have permission to view this page.*Recruiter and Administrator/s);
+   doc.querySelector('#portal-language').click();await h.settle();
+   assert.equal(doc.querySelector('#workspace-view h1').textContent,vi);
+   assert.match(doc.querySelector('#workspace-view').textContent,/Bạn không có quyền xem trang này/);
+   doc.querySelector('#portal-language').click();await h.settle();
+  }
+  assert.equal(h.calls.applications,0);
+  assert.equal(h.calls.rpc.includes('jobs_staff_directory'),false);
  }finally{h.dom.window.close();}
 });
 

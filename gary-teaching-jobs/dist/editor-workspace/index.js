@@ -33,7 +33,7 @@ export function attachEditorWorkspace(element, options = {}) {
  };
  const save=()=>writePreference(storage,key,preference);
  const language=()=>typeof options.language==='function'?options.language():options.language;
- const text=()=>copy[language()==='vi'?'vi':'en'];
+ const text=()=>{const lang=language()==='vi'?'vi':'en';return {...copy[lang],...options.labels?.[lang]};};
  function stopDrag() {
   if(!drag)return;
   doc.body.style.cursor=drag.cursor;doc.body.style.userSelect=drag.select;

@@ -2,7 +2,7 @@ import { attachEditorWorkspace } from '../editor-workspace/index.js';
 import { showActionToast } from '../action-toast.js';
 import { isConflictResponse } from '../conflict-response.js';
 import { HoldToArchive, HoldToPublish, HoldToWithdraw } from '../hold-to-confirm.js';
-import { CMS_VERSION, LOCALES, emptyEntry, titleSlug, fieldsFor, getValue, setValue, safeMediaUrl, validateEntry, contentSeoFindings, parsePositiveNumber, positiveNumberOrChecked } from './content.js';
+import { CMS_VERSION, LOCALES, emptyEntry, titleSlug, fieldsFor, getValue, setValue, validateEntry, contentSeoFindings, parsePositiveNumber, positiveNumberOrChecked } from './content.js';
 import { cmsText, validationText } from './copy.js';
 import { localizeFinding } from './seo-findings.js';
 import { createSuccessNotification } from './success-notification.js';
@@ -17,11 +17,10 @@ let serial = 0;
 export function mountCms(root, options) {
   if (!root || !options?.adapter || !options.collections?.length) throw new Error('CMS root, collections and adapter required');
   const adapter = options.adapter, id = `cms-${++serial}`;
-  const mediaPolicy = options.mediaPolicy || adapter.mediaPolicy || { mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], maxBytes: 10 * 1024 * 1024 };
   let language = options.language === 'vi' ? 'vi' : 'en', disposed = false, epoch = 0, busy = false;
   let capabilities = { read: false, edit: false, publish: false, media: false };
   let kind = options.collections.find(item => item.kind === options.initialDestination)?.kind ?? options.collections[0].kind;
-  let query = '', status = '', page = 1, total = 0, records = [], media = [], view = options.initialDestination === 'media' ? 'media' : 'content';
+  let query = '', status = '', page = 1, total = 0, records = [];
   let draft = null, baseline = '', revisions = [], notice = '', noticeKind = 'status';
   let editorIssues = [], editorEpoch = 0, editorWorkspace = null, releaseVacancyImage = null;
   const references = new Map(), referenceQueries = new Map(), referenceDrafts = new Map(), referenceCreates = new Map();
@@ -66,28 +65,27 @@ export function mountCms(root, options) {
     if (!disposed) showActionToast(root.ownerDocument, message, {language});
   }
   function canLeave() { return !dirty() || root.ownerDocument.defaultView.confirm(t('discard')); }
-  const navigationState = () => ({kind, view, capabilities: {...capabilities}});
+  const navigationState = () => ({kind, capabilities: {...capabilities}});
   function announceNavigation() { options.onNavigationChange?.(navigationState()); }
   async function navigate(destination) {
-    if (disposed || busy || !capabilities.read || (destination === 'media' ? !capabilities.media : !options.collections.some(item => item.kind === destination))) return false;
+    if (disposed || busy || !capabilities.read || !options.collections.some(item => item.kind === destination)) return false;
     if (!canLeave()) return false;
     ++editorEpoch; draft = null; baseline = ''; query = ''; page = 1;
-    if (destination === 'media') view = 'media'; else { kind = destination; view = 'content'; }
+    kind = destination;
     shell(); await refresh(); return true;
   }
   function shell() {
     releaseVacancyImage?.(); releaseVacancyImage = null;
     editorWorkspace?.destroy(); editorWorkspace = null;
     root.classList.add('gary-cms'); root.dataset.cmsApp = options.appId || 'content';
-    const tabs = options.collections.map(item => button('collection', label(item.label), `data-kind="${escape(item.kind)}" aria-pressed="${item.kind === kind && view === 'content'}"`)).join('');
-    root.innerHTML = `<header class="cms-header"><div><p class="cms-eyebrow">${escape(label(options.appName) || options.appId || 'Gary Group')}</p><h2>${t('cms')}</h2><p>${t(collection().directPublish ? 'vacancyIntro' : 'intro')}</p></div><div class="cms-role">${t('role')}: ${escape(capabilities.role ? t(capabilities.role) : t('readOnly'))}</div></header><p class="cms-notice" data-cms-notice role="${noticeKind}" aria-live="polite">${escape(notice)}</p>${options.navigation === false ? '' : `<nav class="cms-collections" aria-label="${t('content')}">${tabs}${capabilities.media ? button('media', t('media'), `aria-pressed="${view === 'media'}"`) : ''}</nav>`}<div class="cms-workspace" data-cms-workspace></div><dialog class="cms-dialog" id="${id}-editor" aria-labelledby="${id}-editor-heading"></dialog>`;
+    const tabs = options.collections.map(item => button('collection', label(item.label), `data-kind="${escape(item.kind)}" aria-pressed="${item.kind === kind}"`)).join('');
+    root.innerHTML = `<header class="cms-header"><div><p class="cms-eyebrow">${escape(label(options.appName) || options.appId || 'Gary Group')}</p><h2>${t('cms')}</h2><p>${t(collection().directPublish ? 'vacancyIntro' : 'intro')}</p></div><div class="cms-role">${t('role')}: ${escape(capabilities.role ? t(capabilities.role) : t('readOnly'))}</div></header><p class="cms-notice" data-cms-notice role="${noticeKind}" aria-live="polite">${escape(notice)}</p>${options.navigation === false ? '' : `<nav class="cms-collections" aria-label="${t('content')}">${tabs}</nav>`}<div class="cms-workspace" data-cms-workspace></div><dialog class="cms-dialog" id="${id}-editor" aria-labelledby="${id}-editor-heading"></dialog>`;
     renderWorkspace(); announceNavigation();
   }
   function renderWorkspace() {
     const target = root.querySelector('[data-cms-workspace]');
     if (!target) return;
     if (!capabilities.read) { target.innerHTML = `<div class="cms-empty" role="status">${escape(busy ? t('loading') : t('noAccess'))}${button('refresh', t('refresh'))}</div>`; return; }
-    if (view === 'media') { renderMedia(target); return; }
     const actions = toolbarButton('search', t('searchAction')) + toolbarButton('refresh', t('refresh')) +
       (capabilities.edit ? toolbarButton('new', t('add'), 'class="cms-primary"') : '');
     target.innerHTML = `<div class="cms-toolbar cms-content-toolbar"><label class="cms-search"><span>${t('search')}</span><input type="search" data-cms-search value="${escape(query)}" maxlength="180"></label><label><span>${t('status')}</span><select data-cms-status><option value="">${t('all')}</option>${['draft', 'review', 'published', 'archived'].map(value => `<option value="${value}"${status === value ? ' selected' : ''}>${t(value)}</option>`).join('')}</select></label><div class="cms-toolbar-actions">${actions}</div></div><div class="cms-table-scroll" aria-busy="${busy}"><table><caption class="cms-sr">${escape(label(collection().label))}</caption><thead><tr><th scope="col">${t('title')}</th><th scope="col">${t('status')}</th><th scope="col">${t('updated')}</th><th scope="col">${t('actions')}</th></tr></thead><tbody>${records.length ? records.map((record, index) => `<tr><th scope="row"><strong>${escape(record[`title_${language}`] || record.title_en || record.title_vi || record.slug)}</strong><small>${escape(record.slug)}</small></th><td><span class="cms-badge cms-badge-${escape(record.status)}">${escape(t(record.status))}</span>${liveRevision(record)}</td><td>${escape(date(record.updated_at))}</td><td>${button('edit', t('edit'), `data-index="${index}"`)}</td></tr>`).join('') : `<tr><td colspan="4" class="cms-empty">${escape(busy ? t('loading') : t('empty'))}</td></tr>`}</tbody></table></div><footer class="cms-pagination"><span>${t('results')}: ${total} · ${t('page')} ${page} ${t('of')} ${Math.max(1, Math.ceil(total / 20))}</span><div>${button('previous', t('previous'), '', page <= 1)}${button('next', t('next'), '', page * 20 >= total)}</div></footer>`;
@@ -101,16 +99,9 @@ export function mountCms(root, options) {
         if (disposed || requestEpoch !== epoch) return;
         if (!capabilities.read) { shell(); return; }
       }
-      if (view === 'media' && !capabilities.media) { view = 'content'; media = []; }
-      if (view === 'media') {
-        const result = adapter.listMedia ? await adapter.listMedia() : [];
-        if (disposed || requestEpoch !== epoch) return;
-        media = Array.isArray(result) ? result : result.records || [];
-      } else {
-        const result = await adapter.list({ kind, query, status, page, pageSize: 20 });
-        if (disposed || requestEpoch !== epoch) return;
-        records = result.records || []; total = Number(result.total) || 0;
-      }
+      const result = await adapter.list({ kind, query, status, page, pageSize: 20 });
+      if (disposed || requestEpoch !== epoch) return;
+      records = result.records || []; total = Number(result.total) || 0;
     } catch (error) { if (!disposed && requestEpoch === epoch) announce(errorText(error), true); }
     finally { if (!disposed && requestEpoch === epoch) { busy = false; shell(); } }
   }
@@ -450,10 +441,6 @@ export function mountCms(root, options) {
       if (failedIssues) showIssues(failedIssues);
     } }
   }
-  function renderMedia(target) {
-    const policyText = `${mediaPolicy.mimeTypes.map(type => type.split('/')[1].toUpperCase()).join(', ')} · ${Math.round(mediaPolicy.maxBytes / 1024 / 1024)} MB`;
-    target.innerHTML = `<div class="cms-toolbar"><h3>${t('media')}</h3>${button('refresh', t('refresh'))}</div>${capabilities.media && adapter.uploadMedia ? `<form data-cms-upload><p>${escape(policyText)}</p><label class="cms-field"><span>${t('file')}</span><input type="file" name="file" accept="${escape(mediaPolicy.mimeTypes.join(','))}" required></label>${['en', 'vi'].map(locale => `<label class="cms-field"><span>${t(locale === 'en' ? 'altEn' : 'altVi')}</span><input name="alt_${locale}" lang="${locale}" maxlength="500"></label>`).join('')}<p class="cms-hint">${t('altHint')}</p><button type="submit" data-button-variant="confirm"${disabled(busy)}>${t('upload')}</button></form>` : ''}<div class="cms-media-grid">${media.length ? media.map((item, index) => { const url = safeMediaUrl(item.url || item.public_url || item.signed_url || ''); return `<article>${url && /^image\//.test(item.mime_type || item.type || '') ? `<img src="${escape(url)}" alt="${escape(item[`alt_${language}`] || item.alt || item.filename || item.file_name || '')}" loading="lazy">` : ''}<strong>${escape(item.filename || item.file_name || item.name || item.path || item.object_path || '')}</strong><p>${escape(item[`alt_${language}`] || '')}</p>${url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${t('open')}</a>${button('copy-media', t('useMedia'), `data-index="${index}"`)}` : ''}</article>`; }).join('') : `<p>${t('mediaEmpty')}</p>`}</div>`;
-  }
   function restoreEditorFocus() {
     const index = records.findIndex(record => record.id === editorReturnId);
     const target = index >= 0 ? root.querySelector(`[data-action="edit"][data-index="${index}"]`) : root.querySelector('[data-action="new"]');
@@ -481,7 +468,7 @@ export function mountCms(root, options) {
     if (action === 'close') { if (!canLeave()) return; ++editorEpoch; draft = null; baseline = ''; await closeEditorDialog(); if (draft || disposed) return; await refresh(); restoreEditorFocus(); return; }
     if (action === 'edit') return openEditor(records[Number(target.dataset.index)]);
     if (action === 'new') { if (capabilities.edit) return openEditor(); return; }
-    if (action === 'collection' || action === 'media') return navigate(action === 'media' ? 'media' : target.dataset.kind);
+    if (action === 'collection') return navigate(target.dataset.kind);
     if (action === 'search') { query = root.querySelector('[data-cms-search]')?.value || ''; page = 1; return refresh(); }
     if (action === 'refresh') return refresh(true);
     if (action === 'previous' || action === 'next') { page += action === 'previous' ? -1 : 1; return refresh(); }
@@ -550,10 +537,6 @@ export function mountCms(root, options) {
       const revision = revisions[Number(target.dataset.index)];
       if (revision) return mutate(() => adapter.restore(draft.id, revision.id, { expectedVersion: draft.version }), t('restored'));
     }
-    if (action === 'copy-media') {
-      const item = media[Number(target.dataset.index)], url = safeMediaUrl(item?.url || item?.public_url || item?.signed_url || ''); if (!url) return;
-      try { await root.ownerDocument.defaultView.navigator.clipboard.writeText(url); announce(t('copied')); } catch { announce(t('copyFailed') + ' ' + url); }
-    }
   }
   async function onSubmit(event) {
     if (event.target.matches('[data-cms-editor]')) {
@@ -562,16 +545,6 @@ export function mountCms(root, options) {
       syncAutomaticSlug();
       if (showIssues(validateEntry(draft, collection()))) return;
       const payload = structuredClone(draft); return mutate(() => adapter.save(payload, { expectedVersion: payload.version }), t('saved'));
-    }
-    if (event.target.matches('[data-cms-upload]')) {
-      event.preventDefault(); event.stopPropagation(); if (!capabilities.media || busy) return;
-      const form = event.target, file = form.elements.file.files?.[0];
-      if (!file || file.size <= 0 || file.size > mediaPolicy.maxBytes || !mediaPolicy.mimeTypes.includes(file.type)) { announce(t('invalid') + ' ' + `${Math.round(mediaPolicy.maxBytes / 1024 / 1024)} MB`, true); return; }
-      if (file.type.startsWith('image/') && (!form.elements.alt_en.value.trim() || !form.elements.alt_vi.value.trim())) { announce(t('altHint'), true); return; }
-      busy = true; form.querySelector('button').disabled = true;
-      try { await adapter.uploadMedia(file, { alt_en: form.elements.alt_en.value.trim(), alt_vi: form.elements.alt_vi.value.trim() }); announce(''); confirmAction(t('mediaSaved')); }
-      catch (error) { announce(errorText(error), true); }
-      finally { busy = false; await refresh(); }
     }
   }
   function onInput(event) {
@@ -623,7 +596,7 @@ export function mountCms(root, options) {
       releaseVacancyImage?.(); releaseVacancyImage = null;
       editorWorkspace?.destroy(); editorWorkspace = null;
       successNotification.destroy();
-      disposed = true; ++epoch; ++editorEpoch; draft = null; records = []; media = []; references.clear(); referenceQueries.clear(); referenceDrafts.clear(); referenceCreates.clear(); editorIssues = [];
+      disposed = true; ++epoch; ++editorEpoch; draft = null; records = []; references.clear(); referenceQueries.clear(); referenceDrafts.clear(); referenceCreates.clear(); editorIssues = [];
       root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); root.removeEventListener('input', onInput); root.removeEventListener('change', onChange); root.removeEventListener('keydown', onKey); root.removeEventListener('cancel', onCancel, true); root.removeEventListener('toggle', onToggle, true); root.ownerDocument.defaultView.removeEventListener('beforeunload', beforeUnload);
       root.replaceChildren(); root.classList.remove('gary-cms'); delete root.dataset.cmsApp; return true;
     }

@@ -9,30 +9,22 @@ import {mountJobsAccountMenu} from '../dist/jobs-account-menu.js';
 import {mountJobsProfileAvatar} from '../dist/jobs-profile-avatar.js';
 import {mountPortalAppearance} from '../dist/jobs-portal-appearance.js';
 import {mountSquishSwitches} from '../dist/squish-switch.js';
+import {forgetApplications,mountApplications} from '../dist/jobs-applications.js';
 const settle=()=>new Promise(r=>setTimeout(r,15));
-async function portal({caps={},view='mine',canLeave=()=>true,listApplications,stats={}}={}){
+async function portal({caps={},view='mine',canLeave=()=>true,listApplications,totals=async()=>0,signedIn=true}={}){
  const dom=new JSDOM(await readFile(new URL('../dist/portal.html',import.meta.url),'utf8'),{url:'https://jobs.garyhome.vn/portal.html?view='+view,runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
   bindFeedbackDom(dom.window);
- Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia});
+ Object.assign(w,{createCandidateMediaAdapter,mountCandidateMedia,openPrivateMedia,mountApplications,forgetApplications});
  w.mountJobsAccountMenu=mountJobsAccountMenu;
  w.mountJobsProfileAvatar=mountJobsProfileAvatar;
 
- let currentUser={id:'10000000-0000-4000-8000-000000000001',email:'candidate@example.test'};const calls={submissions:[],cms:[],destroy:[]};
+ const member={id:'10000000-0000-4000-8000-000000000001',email:'candidate@example.test'};let currentUser=signedIn?member:null;const calls={submissions:[],cms:[],destroy:[],talent:[]};
  w.HTMLElement.prototype.scrollIntoView=function(){};w.errorText=e=>e.message;w.unwrap=r=>{if(r.error)throw r.error;return r.data;};w.capabilities=async()=>caps;w.collections=[];w.createCmsAdapter=()=>({});w.STAGES=['submitted','screening'];w.STAGE_LABELS={submitted:['Submitted','Đã nộp'],screening:['Screening','Sàng lọc']};w.jobsConfig={cvBucket:'jobs-cv'};
- w.db={auth:{getUser:async()=>({data:{user:currentUser}}),signOut:async()=>{currentUser=null;return {data:{}};},onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null})}),rpc:async()=>({data:[]})};
+ w.db={auth:{getUser:async()=>({data:{user:currentUser}}),signOut:async()=>{currentUser=null;return {data:{}};},signInWithPassword:async()=>{currentUser=member;return {data:{}};},onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null})}),rpc:async()=>({data:[]})};
  w.mountCms=(root,options)=>{calls.cms.push(options);return {canLeave,destroy:value=>calls.destroy.push(value),setLanguage(){}};};
- w.applicationList=listApplications|| (async()=>({records:[],total:0}));w.uploadCv=async()=>{};w.transitionApplication=async()=>{};
- const originalFrom=w.db.from;
- w.db.from=table=>{
-  const query=originalFrom(table);
-  let filter, countRequested;
-  return {
-   select(fields,options){countRequested=options?.head;query.select(fields);return this;},
-   eq(key,value){filter=value;query.eq(key,value);return this;},
-   maybeSingle:()=>query.maybeSingle(),
-   then(resolve,reject){return Promise.resolve({data:null,count:countRequested?stats[filter||table]:null}).then(resolve,reject);}
-  };
- };
+ w.applicationList=listApplications|| (async()=>({records:[],total:0}));w.staffApplicationList=options=>w.applicationList(options);w.applicationCounts=async()=>null;w.applicationTotal=totals;w.uploadCv=async()=>{};w.transitionApplication=async()=>{};
+ w.createTalentAdapter=()=>({});
+ w.mountTalentPool=(root,options)=>{calls.talent.push(options);return {ready:Promise.resolve(),canLeave:()=>true,destroy(){},setLanguage(){}};};
  w.submitApplication=async value=>{calls.submissions.push(value);return {id:'app-1',candidate_id:currentUser.id,receipt_code:'GJ-TEST-RECEIPT'};};
  const source=(await readFile(new URL('../dist/jobs-portal.js',import.meta.url),'utf8')).split('\n').filter(l=>!l.startsWith('import ')).join('\n');vm.runInContext(source,dom.getInternalVMContext());await settle();return {dom,w,calls};
 }
@@ -146,12 +138,13 @@ test('application confirmation is visible while the subsequent list read is pend
   } finally { release({records:[],total:0}); h.dom.window.close(); }
 });
 
-test('recruitment KPIs use confirmed totals independent of the application list',async()=>{
-  const h=await portal({view:'applications',caps:{recruit:true},stats:{vacancy:12,jobs_applications:57,jobs_candidates:42,hired:5}});
+test('the totals are counted on their own, and one that fails does not hide the others or the list',async()=>{
+  const h=await portal({view:'applications',caps:{recruit:true},totals:async({assignee,since})=>{if(since)throw new Error('offline');return assignee?12:57;}});
   try {
     const doc=h.w.document;
-    assert.deepEqual([...doc.querySelectorAll('.jobs-recruitment-stats dd')].map(node=>node.textContent),['12','57','42','5']);
+    assert.deepEqual([...doc.querySelectorAll('[data-app-totals] strong')].map(node=>node.textContent),['12','–','57']);
     assert.match(doc.querySelector('#page-count').textContent,/0 applications/);
+    assert.equal(doc.querySelector('#portal-status').textContent,'');
   } finally { h.dom.window.close(); }
 });
 
@@ -164,15 +157,9 @@ test('slower recruitment responses cannot replace rows for the latest filter',as
  const doc=h.w.document;
  const answer=(stage,title)=>({records:[{id:stage,vacancy_title:title,stage,created_at:'2026-11-24T00:00:00Z'}],total:1});
  try{
-  const filter=doc.getElementById('application-filters');
-  const submit=stage=>{filter.elements.stage.value=stage;filter.dispatchEvent(new h.w.Event('submit',{bubbles:true,cancelable:true}));};
-  submit('screening');await settle();
-  // Pagination and filtering can overlap because they use different controls.
-  const go=()=>vm.runInContext('loadApplications()',h.dom.getInternalVMContext());
-  vm.runInContext("filterValues={stage:'submitted'}",h.dom.getInternalVMContext());
-  const latest=go();
+  for(const stage of ['screening','submitted'])doc.querySelector(`[data-app-stages] [data-stage=${stage}]`).click();
   assert.deepEqual(pending.map(entry=>entry.stage),['screening','submitted']);
-  pending[1].resolve(answer('submitted','New result'));await latest;
+  pending[1].resolve(answer('submitted','New result'));await settle();
   pending[0].resolve(answer('screening','Old result'));await settle();
   assert.match(doc.getElementById('applications-list').textContent,/New result/);
   assert.doesNotMatch(doc.getElementById('applications-list').textContent,/Old result/);
@@ -199,7 +186,7 @@ test('a language change preserves the live application, consent and selected CV 
 });
 
 test('only the latest application click can replace the detail form or report a read error',async t=>{
- const records=['A','B'].map(id=>({id,stage:'submitted',vacancy_title:'Role '+id,receipt_code:'Receipt '+id,created_at:'2026-10-01',jobs_candidates:{full_name:'Example'}}));
+ const records=['A','B'].map(id=>({id,stage:'submitted',vacancy_title:'Role '+id,receipt_code:'Receipt '+id,created_at:'2026-10-01',jobs_candidates:{full_name:'Person '+id}}));
  const {dom,w}=await portal({view:'applications',caps:{recruit:true},listApplications:async()=>({records,total:2})});
  t.after(()=>dom.window.close());
  const pending={},q=selector=>w.document.querySelector(selector);
@@ -208,13 +195,108 @@ test('only the latest application click can replace the detail form or report a 
   single(){return new Promise((resolve,reject)=>{pending[this.id]={resolve:()=>resolve({data:records.find(r=>r.id===this.id)}),reject}})}
  });
  for(const outcome of ['resolve','reject']){
-  for(const id of ['A','B'])q('[data-action="open-application"][data-id="'+id+'"]').click();
+  for(const id of ['A','B'])q('[data-app-action="open"][data-id="'+id+'"]').click();
   pending.B.resolve();await settle();
-  assert.equal(q('#application-detail h2').textContent,'Receipt B');
+  assert.equal(q('#application-detail h2').textContent,'Person B');assert.match(q('#application-detail').textContent,/Receipt B/);
   const draft=q('#note-form textarea');draft.value='Note for B';
   pending.A[outcome](new Error('obsolete read'));await settle();
-  assert.equal(q('#application-detail h2').textContent,'Receipt B');
+  assert.equal(q('#application-detail h2').textContent,'Person B');
   assert.equal(q('#note-form textarea'),draft);assert.equal(draft.value,'Note for B');
-  assert.doesNotMatch(q('#portal-status').textContent,/obsolete read/);
+  assert.doesNotMatch(q('#portal-status').textContent+q('#application-detail').textContent,/obsolete read/);
  }
+});
+
+test('an application linked from a Talent Pool profile opens straight away with focus on its name',async t=>{
+ const record={id:'B',stage:'submitted',vacancy_title:'Role B',receipt_code:'Receipt B',created_at:'2026-10-01',jobs_candidates:{full_name:'Person B'}};
+ const {dom,w}=await portal({view:'applications',caps:{recruit:true}});t.after(()=>dom.window.close());
+ w.db.from=()=>({select(){return this},eq(){return this},order(){return this},limit:async()=>({data:[]}),single:async()=>({data:record})});
+ vm.runInContext("setView('applications','B')",dom.getInternalVMContext());await settle();
+ assert.equal(w.document.querySelector('#application-name').textContent,'Person B');
+ assert.equal(w.document.activeElement.id,'application-name');
+ assert.equal(new URL(w.location.href).searchParams.get('application'),'B');
+ w.document.querySelector('[data-action="view"][data-view="applications"]').click();await settle();
+ assert.equal(w.document.querySelector('#application-name'),null,'the menu leads back to the list');
+ assert.equal(new URL(w.location.href).searchParams.has('application'),false);
+});
+
+test('a link from the notification email opens that application, and Back moves between pages and applications',async t=>{
+ const people={A:'Person A',B:'Person B'},records=Object.entries(people).map(([id,full_name])=>({id,candidate_id:'candidate-'+id,stage:'submitted',vacancy_title:'Role',receipt_code:'GJ-'+id,created_at:'2026-10-01',jobs_candidates:{full_name}}));
+ const reads=[];
+ const {dom,w,calls}=await portal({view:'applications&application=A',caps:{recruit:true},listApplications:async()=>({records,total:2})});t.after(()=>dom.window.close());
+ const doc=w.document,name=()=>doc.querySelector('#application-name')?.textContent,application=()=>new URL(w.location.href).searchParams.get('application');
+ const from=w.db.from=()=>({select(){return this},eq(key,id){this.id=id;return this},order(){return this},limit:async()=>({data:[]}),single(){reads.push(this.id);return Promise.resolve({data:records.find(row=>row.id===this.id)});}});
+ const go=async step=>{w.history[step]();await new Promise(resolve=>setTimeout(resolve,40));};
+ doc.querySelector('[data-app-action=reopen]').click();await settle();
+ assert.equal(name(),'Person A');
+ doc.querySelector('[data-app-action=open][data-id=B]').click();await settle();
+ assert.equal(application(),'B');
+
+ // The candidate's Talent Pool profile, and back to the same application.
+ doc.querySelector('[data-app-action=profile]').click();await settle();
+ assert.equal(calls.talent.at(-1).candidateId,'candidate-B');
+ assert.equal(new URL(w.location.href).searchParams.get('view'),'talent');
+ assert.equal(application(),null);
+ await go('back');
+ assert.equal(name(),'Person B');
+
+ // On a phone the application covers the list, and Back uncovers it without loading the page again.
+ const small=doc.createElement('style');small.textContent='.jobs-apps[data-open=true] .jobs-apps-list{display:none}';doc.head.append(small);
+ doc.querySelector('[data-app-action=close]').click();await settle();
+ assert.equal(application(),null);
+ const list=doc.querySelector('#applications-list');
+ doc.querySelector('[data-app-action=open][data-id=A]').click();await settle();
+ doc.querySelector('#note-form textarea').value='Half a note';
+ doc.querySelector('#note-form textarea').dispatchEvent(new w.Event('input',{bubbles:true}));
+ w.confirm=()=>assert.fail('going back to the list keeps the note, so it must not ask');
+ await go('back');
+ assert.equal(name(),undefined);
+ assert.equal(doc.querySelector('#applications-list'),list);
+ assert.equal(doc.activeElement.dataset.id,'A');
+ await go('forward');
+ assert.equal(name(),'Person A');
+ assert.equal(doc.querySelector('#note-form textarea').value,'Half a note');
+ assert.deepEqual(reads,['A','B','B','A','A']);
+});
+
+test('signing in from the notification email opens that application',async t=>{
+ const record={id:'A',candidate_id:'candidate-A',stage:'submitted',vacancy_title:'Role',receipt_code:'GJ-A',created_at:'2026-10-01',jobs_candidates:{full_name:'Person A'}};
+ const {dom,w}=await portal({view:'applications&access=staff&application=A',caps:{recruit:true},signedIn:false,listApplications:async()=>({records:[record],total:1})});t.after(()=>dom.window.close());
+ w.db.from=()=>({select(){return this},eq(){return this},order(){return this},limit:async()=>({data:[]}),single:async()=>({data:record})});
+ const form=w.document.querySelector('#auth-form');
+ assert.equal(w.document.querySelector('.jobs-apps'),null,'nothing is shown before signing in');
+ form.elements.email.value='staff@example.test';form.elements.password.value='only a test value';
+ form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.equal(w.document.querySelector('#application-name')?.textContent,'Person A');
+ assert.equal(new URL(w.location.href).searchParams.get('application'),'A');
+});
+
+test('an unusable application in the address shows the list',async t=>{
+ const {dom,w}=await portal({view:'applications&application=%22%5D%3Cb%3E',caps:{recruit:true}});t.after(()=>dom.window.close());
+ assert.equal(w.document.querySelector('.jobs-apps').dataset.open,'false');
+ w.document.querySelector('#portal-access [data-access=candidate]').click();await settle();
+ assert.equal(new URL(w.location.href).searchParams.has('application'),false);
+});
+
+test('candidates see each stage once, and a general introduction in their own language',async t=>{
+ const record={id:'A',candidate_id:'10000000-0000-4000-8000-000000000001',vacancy_id:null,vacancy_title:'General introduction',receipt_code:'Receipt A',stage:'screening',created_at:'2026-10-01',message:'Hello'};
+ const {dom,w}=await portal({view:'mine',listApplications:async()=>({records:[record],total:1})});
+ t.after(()=>dom.window.close());
+ const q=selector=>w.document.querySelector(selector);
+ w.db.from=table=>({select(){return this},eq(){return this},order(){return this},single:async()=>({data:record}),
+  limit:async()=>({data:table==='jobs_application_events'?['screening','screening','submitted','submitted'].map((stage,index)=>({stage,created_at:`2026-10-0${5-index}`})):[]})});
+ q('#portal-language').click();await settle();
+ assert.equal(q('#applications-list h2').textContent,'Giới thiệu chung');
+ q('[data-action="open-application"]').click();await settle();
+ assert.equal(q('#application-detail h3').textContent,'Tiến độ');
+ assert.deepEqual([...w.document.querySelectorAll('#application-detail ol li')].map(node=>node.textContent.split(' · ')[0]),['Sàng lọc','Đã nộp']);
+ assert.ok(q('#upload-cv'));assert.equal(q('#note-form'),null);
+});
+
+test('signing out forgets the remembered search, which can name a candidate',async t=>{
+ const {dom,w}=await portal({view:'applications',caps:{recruit:true}});t.after(()=>dom.window.close());
+ const field=w.document.querySelector('#application-filters input'),remembered=()=>Object.keys(w.sessionStorage).filter(key=>key.startsWith('gary-jobs:applications'));
+ field.value='Person A';field.form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.equal(remembered().length,1);
+ w.document.querySelector('#sign-out').click();await settle();
+ assert.deepEqual(remembered(),[]);
 });

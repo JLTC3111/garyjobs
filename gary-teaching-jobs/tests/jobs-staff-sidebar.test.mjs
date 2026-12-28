@@ -37,10 +37,9 @@ test('CMS toolbar icons retain localized labels and existing search, refresh and
 
 test('Jobs staff sidebar exposes every implemented CMS destination and permitted recruitment without duplicate collection controls',async()=>{
  const h=await staffPortal();try{
-  assert.equal(h.doc.querySelectorAll('#workspace-nav [data-collection]').length,7);assert.equal(h.doc.querySelectorAll('[data-jobs-nav-group]').length,4);assert.equal(h.doc.querySelector('.cms-collections'),null);assert.ok(h.doc.querySelector('[data-view=applications]'));
+  assert.equal(h.doc.querySelectorAll('#workspace-nav [data-collection]').length,6);assert.equal(h.doc.querySelectorAll('[data-jobs-nav-group]').length,4);assert.equal(h.doc.querySelector('.cms-collections'),null);assert.ok(h.doc.querySelector('[data-view=applications]'));
   assert.equal(navigation(h,'vacancy').getAttribute('aria-current'),'page');
   await h.click('[data-collection=category]');assert.equal(h.calls.lists.at(-1).kind,'category');assert.equal(navigation(h,'category').getAttribute('aria-current'),'page');
-  await h.click('[data-collection=media]');assert.ok(h.calls.mediaLists>0);assert.equal(navigation(h,'media').getAttribute('aria-current'),'page');
   await h.click('[data-view=applications]');assert.ok(h.calls.applications.length);assert.equal(h.doc.querySelector('[data-view=applications]').getAttribute('aria-current'),'page');
   await h.click('[data-collection=employer]');assert.equal(h.calls.lists.at(-1).kind,'employer');assert.equal(navigation(h,'employer').getAttribute('aria-current'),'page');
   assert.equal(h.doc.querySelector('.jobs-sidebar-brand').textContent,'TEACHING JOBS');assert.equal(h.doc.querySelector('.cms-header .cms-eyebrow').textContent,'Vietnam English Teaching Jobs');
@@ -48,9 +47,18 @@ test('Jobs staff sidebar exposes every implemented CMS destination and permitted
  }finally{await h.close();}
 });
 
+test('an old Media Library link opens Vacancies, and the library is gone from the menu',async()=>{
+ const h=await staffPortal({collection:'media'});try{
+  assert.equal(navigation(h,'vacancy').getAttribute('aria-current'),'page');assert.equal(h.calls.lists.at(-1).kind,'vacancy');
+  assert.equal(new URL(h.w.location.href).searchParams.get('collection'),null);
+  assert.equal(h.doc.querySelector('[data-collection=media], [data-jobs-nav-group=media], [data-cms-upload]'),null);
+  assert.deepEqual([...h.doc.querySelectorAll('[data-jobs-nav-group=administration] [data-view]')].map(item=>item.dataset.view),['storage']);
+ }finally{await h.close();}
+});
+
 test('sidebar visibility remains capability-dependent and candidate navigation is unchanged',async()=>{
  for(const [caps,expected]of [[{read:true,edit:false,publish:false,role:'reader'},6],[{recruit:true,role:'recruiter'},0],[{},0]]){
-  const h=await staffPortal({caps});try{assert.equal(h.doc.querySelectorAll('#workspace-nav [data-collection]').length,expected);assert.equal(!!h.doc.querySelector('[data-view=applications]'),!!caps.recruit);if(!caps.read)assert.equal(h.cms,null);if(caps.read)assert.equal(h.doc.querySelector('[data-action=new]'),null);}finally{await h.close();}
+  const h=await staffPortal({caps});try{assert.equal(h.doc.querySelectorAll('#workspace-nav [data-collection]').length,expected);for(const view of ['applications','talent'])assert.equal(!!h.doc.querySelector(`[data-view=${view}]`),!!(caps.read||caps.recruit));if(!caps.read)assert.equal(h.cms,null);if(caps.read)assert.equal(h.doc.querySelector('[data-action=new]'),null);}finally{await h.close();}
  }
  const h=await staffPortal({access:'candidate',view:'mine'});try{assert.equal(h.doc.body.dataset.jobsStaff,'false');assert.equal(h.doc.querySelectorAll('[data-jobs-nav-group]').length,0);assert.equal(h.doc.querySelector('[data-view=mine]').textContent,'My applications');assert.equal(h.doc.querySelectorAll('#workspace-nav button').length,1);}finally{await h.close();}
 });
@@ -83,7 +91,7 @@ test('Jobs renders unique Lucide symbols for headings and destinations across si
  try{
   const nav=h.doc.querySelector('#workspace-nav');
   const controls=[...nav.querySelectorAll('.branched-menu__head, [data-collection], [data-view]')];
-  assert.equal(controls.length,16);
+  assert.equal(controls.length,14);
   const icons=controls.map(button=>{
    const matches=button.querySelectorAll(':scope > svg.branched-menu__icon');
    assert.equal(matches.length,1);
@@ -153,7 +161,7 @@ test('Jobs removes revoked links and their traces and keeps the permitted naviga
   assert.equal(nav.querySelector('[data-view=applications]'),applications);
   assert.equal(applications.getAttribute('aria-current'),'page');
   assert.equal(new URL(h.w.location.href).searchParams.get('view'),'applications');
-  assert.equal(nav.querySelectorAll('.branched-menu__reach').length,3);
+  assert.equal(nav.querySelectorAll('.branched-menu__reach').length,4);
   assert.equal(nav.querySelectorAll('.branched-menu__reach[stroke-dashoffset="0"]').length,1);
   await h.changeCapabilities({});
   assert.equal(nav.querySelector('[data-jobs-nav-group], .branched-menu__marker'),null);
@@ -255,10 +263,10 @@ test('desktop sticky geometry is scoped to the dock and mobile drawer spacing ke
  assert.match(sidebar,/#workspace-nav\{[^}]*min-height:0;[^}]*overflow-y:auto;overscroll-behavior-y:contain/);
 });
 
-test('a vacancy still validates, saves and publishes after navigation panel changes, and media uploads keep their original input',async()=>{
+test('a vacancy still validates, saves and publishes after navigation panel changes',async()=>{
  const h=await staffPortal();try{
   await h.click('[data-action=new]');h.input('title_en','English teacher');h.input('body_en','Teach and support learners.');h.input('data.employer_name_en','Independent School');h.input('data.category_slug','public');h.input('data.location_slug','hanoi');h.input('data.contact_email','jobs@example.test');h.input('data.closes_on','2099-12-31');h.input('data.hours','60');resizeKey(h,'Home');await h.click('[data-jobs-sidebar-toggle]');await h.click('[data-action=publish]');assert.equal(h.calls.saves.length,1);assert.equal(h.calls.transitions.length,1);assert.equal(h.calls.transitions[0].status,'published');assert.equal(h.calls.saves[0].record.title_en,'English teacher');
-  assert.equal(h.doc.querySelector('.cms-dialog').open,false);assert.ok(h.doc.querySelector('[data-cms-success]')?.isConnected);await h.click('[data-success-close]');await h.click('[data-jobs-sidebar-toggle]');await h.click('[data-collection=media]');const form=h.doc.querySelector('[data-cms-upload]'),file=form.elements.file;const selected=new h.w.File(['image'],'classroom.png',{type:'image/png'});Object.defineProperty(file,'files',{value:[selected]});form.elements.alt_en.value='A classroom';form.elements.alt_vi.value='Lớp học';resizeKey(h,'End');assert.equal(h.doc.querySelector('[data-cms-upload]'),form);assert.equal(file.files[0],selected);form.dispatchEvent(new h.w.Event('submit',{bubbles:true,cancelable:true}));await settle();assert.equal(h.calls.uploads.length,1);assert.equal(h.calls.uploads[0].file,selected);
+  assert.equal(h.doc.querySelector('.cms-dialog').open,false);assert.ok(h.doc.querySelector('[data-cms-success]')?.isConnected);
  }finally{await h.close();}
  const css=await readFile(new URL('../dist/jobs-staff-sidebar.css',import.meta.url),'utf8');assert.match(css,/--jobs-staff-surface:var\(--jobs-portal-surface\)/);assert.match(css,/prefers-reduced-motion/);assert.match(css,/@media\(max-width:900px\)/);assert.match(css,/jobs-mobile-nav-drawer/);
 });

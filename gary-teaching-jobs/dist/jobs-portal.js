@@ -5,14 +5,15 @@ import {db,capabilities,collections,createCmsAdapter,createStaffAdapter,STAGES,S
 import {jobsConfig} from './jobs-config.js';
 import {mountCms} from './cms-foundation/index.js';
 import {mountStaffManagement} from './jobs-staff-management.js';
-import {showActionToast,setCounterValues,clearCounterValues} from './action-toast.js';
+import {showActionToast} from './action-toast.js';
 import {createTalentAdapter} from './jobs-talent-data.js';
 import {mountTalentPool} from './jobs-talent-pool.js';
+import {mountApplications,forgetApplications} from './jobs-applications.js';
+import {staffApplicationList,applicationCounts,applicationTotal} from './jobs-applications-data.js';
 import {mountJobsAccountMenu} from './jobs-account-menu.js';
 import {mountJobsProfileAvatar} from './jobs-profile-avatar.js';
 import {mountLanguageSwitch} from './squish-switch.js';
 import {createVacancyOrderWorkspace} from './jobs-vacancy-order-workspace.js';
-import {mountVacancyStorageManagement} from './jobs-vacancy-storage.js';
 
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function startLattice(target,{pattern,grid,label,cellSize=5,gap=2,fontSize=12,status=false,reserve=false}={}){
@@ -41,7 +42,7 @@ const locale=()=>{try{return JSON.parse(localStorage.getItem('gary-language'))==
 const accessFromUrl=url=>url.searchParams.get('access')==='staff'||(!url.searchParams.has('access')&&['cms','vacancy-order','applications','talent','staff','storage'].includes(url.searchParams.get('view')))?'staff':'candidate';
 let language=locale(),user=null,caps={},view=new URL(location.href).searchParams.get('view')||'',access=accessFromUrl(new URL(location.href)),page=1,selected=null,cms=null,staffPage=null,recovery=false,roster=[],generation=0,loading=true,capabilityError=false;
 let currentViewUrl=location.href, staffCollection=collectionFromUrl(new URL(location.href));
-let talentPage=null,vacancyOrder=null,vacancyStorage=null;
+let talentPage=null,applicationsPage=null,vacancyOrder=null;
 const recoveryAccessKey='gary-jobs-recovery-access';
 const initialAuthUrl=new URL(location.href);
 const initialAuthHash=new URLSearchParams(initialAuthUrl.hash.slice(1));
@@ -98,8 +99,8 @@ function renderChrome(){
 }
 function deadline(promise){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('portal_timeout')),12000);})]).finally(()=>clearTimeout(timer));}
 let candidateFilesPage,candidateFilesHost,mediaPage;
-function clearWorkspace(keepStats=false,keepNavigation=keepStats){mediaPage?.destroy();mediaPage=null;candidateFilesPage?.destroy();candidateFilesPage=null;candidateFilesHost=null;cms?.destroy?.({force:true});cms=null;staffPage?.destroy();staffPage=null;talentPage?.destroy();talentPage=null;vacancyOrder?.destroy();vacancyOrder=null;vacancyStorage?.destroy();vacancyStorage=null;selected=null;filterValues={};page=1;if(!keepNavigation)$('#workspace-nav').replaceChildren();$('#workspace-view').replaceChildren();if(!keepStats)resetRecruitmentStats();}
-const mayLeave=()=>(cms?.canLeave?.()??true)&&(talentPage?.canLeave()??true)&&(candidateFilesPage?.canLeave()??true)&&(mediaPage?.canLeave()??true)&&(vacancyOrder?.canLeave()??true);
+function clearWorkspace(keepNavigation=false){mediaPage?.destroy();mediaPage=null;candidateFilesPage?.destroy();candidateFilesPage=null;candidateFilesHost=null;cms?.destroy?.({force:true});cms=null;staffPage?.destroy();staffPage=null;talentPage?.destroy();talentPage=null;applicationsPage?.destroy();applicationsPage=null;vacancyOrder?.destroy();vacancyOrder=null;selected=null;page=1;if(!keepNavigation)$('#workspace-nav').replaceChildren();$('#workspace-view').replaceChildren();}
+const mayLeave=()=>(cms?.canLeave?.()??true)&&(talentPage?.canLeave()??true)&&(applicationsPage?.canLeave()??true)&&(candidateFilesPage?.canLeave()??true)&&(mediaPage?.canLeave()??true)&&(vacancyOrder?.canLeave()??true);
 function requestKey(vacancy){const key='jobs-request:'+user.id+':'+(vacancy||'general');try{let value=sessionStorage.getItem(key);if(!value){value=crypto.randomUUID();sessionStorage.setItem(key,value);}return value;}catch{return crypto.randomUUID();}}
 async function guarded(task){const g=generation;try{return await task();}catch(e){if(g===generation){status(errorText(e,language),true);if(e?.code==='42501'||[401,403].includes(e?.status))schedulePermissionRefresh(true);}throw e;}}
 function renderAuth(preserveForm=false){
@@ -118,21 +119,25 @@ function renderAuth(preserveForm=false){
 }
 function collectionFromUrl(url){
  const destination=url.searchParams.get('collection');
- return destination==='media'||collections.some(item=>item.kind===destination)?destination:'vacancy';
+ return collections.some(item=>item.kind===destination)?destination:'vacancy';
 }
-function writeWorkspaceRoute(method){
+function applicationFromUrl(url=new URL(location.href)){
+ const id=url.searchParams.get('application')||'';
+ return /^[\w-]{1,64}$/.test(id)?id:'';
+}
+function writeWorkspaceRoute(method,applicationId=view==='applications'?applicationFromUrl():'',state={}){
  const url=new URL(location.href);
  url.searchParams.set('access',access);
  if(view)url.searchParams.set('view',view);else url.searchParams.delete('view');
  if(view==='cms'&&staffCollection!=='vacancy')url.searchParams.set('collection',staffCollection);
  else url.searchParams.delete('collection');
- if(url.href!==location.href)history[method]({},'',url);
+ if(applicationId)url.searchParams.set('application',applicationId);else url.searchParams.delete('application');
+ if(url.href!==location.href)history[method](state,'',url);
  currentViewUrl=url.href;
 }
 function updateCmsNavigation(next){
- if(next)staffCollection=next.view==='media'?'media':next.kind;
+ if(next)staffCollection=next.kind;
  vacancyOrder?.setVisible(view==='vacancy-order'||view==='cms'&&staffCollection==='vacancy');
- vacancyStorage?.setVisible(view==='cms'&&['vacancy','media'].includes(staffCollection));
  for(const button of document.querySelectorAll('#workspace-nav [data-action="staff-collection"]')){
   button.setAttribute('aria-current',view==='cms'&&button.dataset.collection===staffCollection?'page':'false');
  }
@@ -146,23 +151,21 @@ function staffNavGroups(){
   category:['Job Categories','Danh mục việc làm','layout-grid'],
   location:['Locations','Địa điểm','map-pin'],
   guide:['Guides','Cẩm nang','book-open-text'],
-  faq:['FAQs','Câu hỏi thường gặp','circle-help'],
-  media:['Media Library','Thư viện tư liệu','folder-open']
+  faq:['FAQs','Câu hỏi thường gặp','circle-help']
  };
- const content=(...kinds)=>caps.read?kinds.filter(kind=>kind==='media'?caps.media===true:collections.some(item=>item.kind===kind)).map(id=>{
+ const content=(...kinds)=>caps.read?kinds.filter(kind=>collections.some(item=>item.kind===kind)).map(id=>{
   const [en,vi,icon]=collectionsNav[id];
   return {id,collection:true,label:t(en,vi),icon};
  }):[];
  const recruitment=content('vacancy');
  if(!caps.read&&caps.role)recruitment.push({id:'vacancy-order',label:t('Vacancies','Tin tuyển dụng'),icon:'file-text'});
- if(caps.recruit)recruitment.push({id:'applications',label:t('Recruitment','Tuyển dụng'),icon:'clipboard-list'});
- if(caps.recruit===true)recruitment.push({id:'talent',label:t('Talent Pool','Nguồn ứng viên'),icon:'user-search'});
+ if(caps.read||caps.recruit)recruitment.push({id:'applications',label:t('Applications','Hồ sơ ứng tuyển'),icon:'clipboard-list'},{id:'talent',label:t('Talent Pool','Nguồn ứng viên'),icon:'user-search'});
  return [
   ['recruitment',t('Recruitment','Tuyển dụng'),'briefcase-business',recruitment],
   ['directory',t('Directories','Danh mục'),'list-tree',content('employer','category','location')],
   ['knowledge',t('Guides & answers','Cẩm nang & giải đáp'),'library-big',content('guide','faq')],
-  ['media',t('Content & media','Nội dung & tư liệu'),'images',[...content('media'),...(caps.role==='admin'?[{id:'storage',label:t('Storage & Media Management','Quản lý kho và tư liệu'),icon:'database'}]:[])]],
-  ['administration',t('Administration','Quản trị'),'shield-check',caps.view_staff?[{id:'staff',label:t('Staff management','Quản lý nhân viên'),icon:'key-round'}]:[]]
+  ['administration',t('Administration','Quản trị'),'shield-check',[...(caps.view_staff?[{id:'staff',label:t('Staff management','Quản lý nhân viên'),icon:'key-round'}]:[]),
+   ...(caps.role?[{id:'storage',label:t('Storage & Media Management','Quản lý kho và tư liệu'),icon:'database'}]:[])]]
  ].filter(([, , ,items])=>items.length);
 }
 function renderStaffNavigation(nav){
@@ -208,10 +211,9 @@ function renderStaffNavigation(nav){
  }
 }
 function nav(){
- const permitted=access==='staff'?[...(caps.read?['cms']:[]),...(caps.recruit?['applications']:[]),
-  ...(caps.recruit===true?['talent']:[]),...(!caps.read&&caps.role?['vacancy-order']:[]),...(caps.view_staff?['staff']:[]),...(caps.role==='admin'?['storage']:[])]:['mine'];
+ const permitted=access==='staff'?[...(caps.read?['cms']:[]),...(caps.read||caps.recruit?['applications','talent']:[]),
+  ...(!caps.read&&caps.role?['vacancy-order']:[]),...(caps.view_staff?['staff']:[]),...(caps.role?['storage']:[])]:['mine'];
  const requested=view;
- if(staffCollection==='media'&&caps.media!==true)staffCollection='vacancy';
  if(!permitted.includes(view)&&!(access==='candidate'&&view==='apply'))view=permitted[0]||'';
  $('#signed-panel').classList.toggle('jobs-staff-active',access==='staff'&&!!user&&(caps.read||caps.recruit));
  const navigation=$('#workspace-nav');
@@ -225,7 +227,7 @@ function nav(){
  updateCmsNavigation();
 }
 async function openStaffCollection(destination){
- if(access!=='staff'||!caps.read||(destination==='media'?caps.media!==true:!collections.some(item=>item.kind===destination)))return;
+ if(access!=='staff'||!caps.read||!collections.some(item=>item.kind===destination))return;
  if(view!=='cms'){setView('cms',undefined,destination);return;}
  const mounted=cms;
  await mounted?.ready;
@@ -238,19 +240,18 @@ async function openStaffCollection(destination){
   await moved;
  }finally{stop();}
 }
-function setView(next, applicationId, destination=staffCollection){
+/** Opens a staff page. The ID is an application for Applications, or a candidate for Talent Pool. */
+function setView(next, id='', destination=staffCollection){
  if(!mayLeave())return;
  const current=++generation;
  clearWorkspace(true);view=next;
  if(view==='cms')staffCollection=destination;
- writeWorkspaceRoute('pushState');
- void renderView().then(()=>{
-  if(applicationId&&current===generation&&view==='applications'&&access==='staff'&&caps.recruit)return openApplication(applicationId);
- }).catch(e=>{if(current===generation)status(errorText(e,language),true,true);});
+ writeWorkspaceRoute('pushState',view==='applications'?id:'');
+ void renderView(id).catch(e=>{if(current===generation)status(errorText(e,language),true,true);});
 }
 function setAccess(next){
  if(next===access||recovery||!mayLeave())return;
- generation++;clearWorkspace();access=next;view='';status('');const u=new URL(location.href);u.searchParams.set('access',access);u.searchParams.delete('view');u.searchParams.delete('collection');if(access==='candidate'&&u.searchParams.has('vacancy'))view='apply';history.pushState({},'',u);currentViewUrl=u.href;
+ generation++;clearWorkspace();access=next;view='';status('');const u=new URL(location.href);u.searchParams.set('access',access);for(const name of ['view','collection','application'])u.searchParams.delete(name);if(access==='candidate'&&u.searchParams.has('vacancy'))view='apply';history.pushState({},'',u);currentViewUrl=u.href;
  document.dispatchEvent(new Event('jobs:portal-access'));
  if(pendingRecoveryToken){renderChrome();renderAuth();return;}
  void authenticate();
@@ -263,7 +264,7 @@ function placeVacancyOrder(body, readOnly){
  vacancyOrder=createVacancyOrderWorkspace(host,{db,unwrap,language,readOnly});
  vacancyOrder.setVisible(readOnly||staffCollection==='vacancy');
 }
-async function renderView(){
+async function renderView(candidateId){
  if(!user)return;nav();
  const target=$('#workspace-view'),body=document.createElement('div');body.dataset.workspaceBody='';target.replaceChildren(body);
  let stopHold=()=>{};const hold=label=>{stopHold=holdContent(label);};
@@ -271,13 +272,17 @@ async function renderView(){
  if(access==='staff'&&(!caps.read&&!caps.recruit||capabilityError)){
   body.innerHTML=`<div class="jobs-auth-card"><h1>${capabilityError?t('Staff access could not be checked','Chưa thể kiểm tra quyền nhân viên'):t('Staff access not assigned','Chưa được cấp quyền nhân viên')}</h1><p>${capabilityError?t('We could not load your Jobs permissions. Check your connection and try again.','Chưa thể tải quyền Jobs của bạn. Kiểm tra kết nối rồi thử lại.'):t('You are signed in, but this account has no active Jobs staff assignment. Ask your Jobs administrator to assign content or recruitment access to this email.','Bạn đã đăng nhập nhưng tài khoản chưa có quyền nhân viên Jobs đang hoạt động. Hãy nhờ quản trị viên Jobs cấp quyền nội dung hoặc tuyển dụng cho email này.')}</p><div class="jobs-row-actions"><button type="button" data-action="retry">${t('Check access again','Kiểm tra lại quyền')}</button><button type="button" data-action="access" data-access="candidate">${t('Open candidate portal','Mở cổng ứng viên')}</button></div><p class="jobs-meta">${t('To use another assigned account, sign out above and sign in again.','Để dùng tài khoản khác đã được cấp quyền, đăng xuất ở trên rồi đăng nhập lại.')}</p></div>`;return;
  }
+ if(access==='staff'&&['applications','talent'].includes(view)&&caps.recruit!==true){
+  body.innerHTML=`<div class="jobs-auth-card"><h1>${view==='talent'?t('Talent Pool','Nguồn ứng viên'):t('Applications','Hồ sơ ứng tuyển')}</h1><p><strong>${t('You do not have permission to view this page.','Bạn không có quyền xem trang này.')}</strong></p><p>${t('It contains candidates’ private details, so it is open only to the Recruiter and Administrator roles. If you need access, ask a Jobs administrator to change your role.','Trang này chứa thông tin riêng tư của ứng viên nên chỉ mở cho vai trò Chuyên viên tuyển dụng và Quản trị viên. Nếu cần quyền xem, hãy nhờ quản trị viên Jobs đổi vai trò cho bạn.')}</p></div>`;
+  return;
+ }
  if(view==='vacancy-order'&&access==='staff'&&caps.role){
   placeVacancyOrder(body,true);
   return;
  }
- if(view==='storage'&&access==='staff'&&caps.role==='admin'){
+ if(view==='storage'&&access==='staff'&&caps.role){
   const mountedAt=generation;const host=document.createElement('div');body.append(host);
-  mediaPage=mountJobsMediaManagement(host,{db,language,allowed:()=>generation===mountedAt&&view==='storage'&&access==='staff'&&caps.role==='admin'});
+  mediaPage=mountJobsMediaManagement(host,{db,language,owner:caps.manage_admins===true,allowed:()=>generation===mountedAt&&view==='storage'&&access==='staff'&&caps.manage_admins===true});
   await mediaPage.ready;return;
  }
  if(view==='cms'){
@@ -285,12 +290,6 @@ async function renderView(){
   const destination=staffCollection;
   hold(destination==='vacancy'?t('Loading vacancies…','Đang tải tin tuyển dụng…'):t('Loading content…','Đang tải nội dung…'));
   if(caps.role)placeVacancyOrder(body,false);
-  if(caps.manage_admins===true){
-   const storageHost=document.createElement('div');body.append(storageHost);
-   const mountedAt=generation;
-   vacancyStorage=mountVacancyStorageManagement(storageHost,{db,language,allowed:()=>generation===mountedAt&&access==='staff'&&caps.manage_admins===true});
-   vacancyStorage.setVisible(['vacancy','media'].includes(destination));
-  }
   const table=document.createElement('div');
   body.append(table);
   cms=mountCms(table,{appId:'jobs',appName:{en:'Vietnam English Teaching Jobs',vi:'Tuyển Dụng Dạy Tiếng Anh'},language,collections,adapter:createCmsAdapter(),initialDestination:destination,navigation:false,onNavigationChange:updateCmsNavigation,onNotice:(message,error)=>status(message,error)});
@@ -307,12 +306,22 @@ async function renderView(){
   talentPage=mountTalentPool(body,{
    adapter:createTalentAdapter({db,unwrap,deadline,backend:jobsConfig.supabaseUrl,candidateMedia:createCandidateMediaAdapter(db)}),language,canPublish:caps.publish===true,
    allowed:()=>mountedAt===generation&&view==='talent'&&access==='staff'&&!!user&&caps.recruit===true,
-   notify:success,openApplication:id=>setView('applications',id),candidateMedia:createCandidateMediaAdapter(db)
+   notify:success,openApplication:id=>setView('applications',id),candidateMedia:createCandidateMediaAdapter(db),candidateId
   });
   await talentPage.ready;return;
  }
  if(view==='apply'){hold(new URL(location.href).searchParams.has('vacancy')?t('Loading vacancy…','Đang tải tin tuyển dụng…'):t('Loading application form…','Đang tải mẫu ứng tuyển…'));await renderApplicationForm();return;}
- if(view==='applications'&&!caps.recruit){setView('mine');return;}
+ if(view==='applications'&&access==='staff'){
+  const mountedAt=generation;
+  applicationsPage=mountApplications(body,{
+   adapter:createApplicationsAdapter(),stages:STAGES,stageLabels:STAGE_LABELS,roster,userId:user.id,language,applicationId:applicationFromUrl(),
+   allowed:()=>mountedAt===generation&&view==='applications'&&access==='staff'&&!!user&&caps.recruit===true,
+   notify:success,errorText,route:(id,method,state)=>writeWorkspaceRoute(method,id,state),openProfile:id=>setView('talent',id),
+   onError:(error,message)=>{if(message)status(message,true);if(error?.code==='42501'||[401,403].includes(error?.status))schedulePermissionRefresh(true);},
+   loading:(target,label,reserve)=>startLattice(target,{pattern:'ripple',grid:4,label,reserve})
+  });
+  await applicationsPage.ready;return;
+ }
  await renderApplications();
  }finally{stopHold();}
 }
@@ -349,57 +358,52 @@ async function renderApplicationForm(){
  target.querySelector('#persistent-application').addEventListener('jobs:language',translate);
  translate();
 }
-const recruitmentStats = {
- 'jobs-stat-active':['Active vacancies','Tin đang tuyển'],
- 'jobs-stat-applications':['Applications','Hồ sơ ứng tuyển'],
- 'jobs-stat-candidates':['Candidates','Ứng viên'],
- 'jobs-stat-hired':['Hired','Đã tuyển']
-};
-let recruitmentCounts={}, recruitmentGeneration=-1, recruitmentRequest=0;
-function resetRecruitmentStats(){
- recruitmentCounts={};recruitmentGeneration=-1;recruitmentRequest++;
- clearCounterValues(document,Object.keys(recruitmentStats));
-}
-function renderRecruitmentStats(target){
- target.querySelector('h1').insertAdjacentHTML('afterend',`<dl class="jobs-recruitment-stats">${Object.entries(recruitmentStats).map(([id,[en,vi]])=>`<div class="jobs-record"><dt>${t(en,vi)}</dt><dd id="${id}">—</dd></div>`).join('')}</dl>`);
- setCounterValues(document,recruitmentCounts,language);
-}
-async function loadRecruitmentStats(force=false){
- if(view!=='applications'||!caps.recruit||!user||(!force&&recruitmentGeneration===generation))return;
- const currentGeneration=generation,request=++recruitmentRequest;
- const count=table=>db.from(table).select('id',{count:'exact',head:true});
- recruitmentGeneration=generation;
- const results=await Promise.allSettled([
-  Promise.resolve().then(()=>deadline(count('jobs_public_content').eq('kind','vacancy'))),
-  Promise.resolve().then(()=>deadline(count('jobs_applications'))),
-  Promise.resolve().then(()=>deadline(count('jobs_candidates'))),
-  Promise.resolve().then(()=>deadline(count('jobs_applications').eq('stage','hired')))
- ]);
- if(currentGeneration!==generation||request!==recruitmentRequest||view!=='applications'||!caps.recruit)return;
- const ids=Object.keys(recruitmentStats);
- for(const [index,result] of results.entries()){
-  if(result.status==='fulfilled'&&!result.value?.error&&Number.isFinite(result.value?.count))recruitmentCounts[ids[index]]=result.value.count;
- }
- setCounterValues(document,recruitmentCounts,language);
-}
-async function renderApplications(){
- const target=workspaceBody(),staff=view==='applications';
- target.innerHTML=`<h1>${staff?t('Recruitment workspace','Không gian tuyển dụng'):t('My applications','Hồ sơ của tôi')}</h1>${staff?`<form id="application-filters" class="jobs-filters"><label>${t('Role keyword','Từ khóa vị trí')}<input name="query" type="search" maxlength="80"></label><label>${t('Stage','Giai đoạn')}<select name="stage"><option value="">${t('All stages','Tất cả giai đoạn')}</option>${STAGES.map(s=>`<option value="${s}">${stageLabel(s)}</option>`).join('')}</select></label><label>${t('Assignment','Phân công')}<select name="assignee"><option value="">${t('All recruiters','Tất cả chuyên viên')}</option><option value="unassigned">${t('Unassigned','Chưa phân công')}</option>${roster.map(s=>`<option value="${s.user_id}">${esc(s.full_name)}</option>`).join('')}</select></label><button type="submit">${t('Search','Tìm kiếm')}</button></form>`:''}<div class="jobs-list" id="applications-list" aria-live="polite"></div><div class="jobs-pagination"><button data-action="previous" type="button">${t('Previous','Trước')}</button><span id="page-count"></span><button data-action="next" type="button">${t('Next','Tiếp')}</button></div><section id="application-detail"></section>`;
- if(staff){renderRecruitmentStats(target);void loadRecruitmentStats();}
- else if(user){
-  candidateFilesHost??=document.createElement('div');
-  target.querySelector('#applications-list').before(candidateFilesHost);
-  if(candidateFilesPage)candidateFilesPage.setLanguage(language);
-  else {
-   const actor=user.id,g=generation;
-   candidateFilesPage=mountCandidateMedia(candidateFilesHost,{adapter:createCandidateMediaAdapter(db),candidateId:actor,language,
-    allowed:()=>generation===g&&user?.id===actor&&view==='mine',notify:success,
-    onMutate:()=>{if(selected?.id)void guarded(()=>openApplication(selected.id,{scroll:false})).catch(()=>{});}});
+function createApplicationsAdapter(){
+ const media=createCandidateMediaAdapter(db),read=async request=>unwrap(await deadline(request));
+ let photos;
+ return {
+  list:options=>deadline(staffApplicationList(options)),
+  counts:options=>deadline(applicationCounts(options)),
+  total:options=>deadline(applicationTotal(options)),
+  async detail(id){
+   const related=(table,limit)=>read(db.from(table).select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(limit));
+   const [application,events,documents,notes]=await Promise.all([
+    read(db.from('jobs_applications').select('*,jobs_candidates(full_name,email,phone,current_location)').eq('id',id).single()),
+    related('jobs_application_events',100),related('jobs_application_documents',100),related('jobs_recruitment_notes',20)
+   ]);
+   return {application,events,documents,notes};
+  },
+  transition:(id,stage,assignee,version)=>deadline(transitionApplication(id,stage,assignee,version)),
+  addNote:(id,body)=>read(db.from('jobs_recruitment_notes').insert({application_id:id,body})),
+  openDocument:item=>openDocument(item.object_path,item.storage_provider==='r2'?item.candidate_media_id:''),
+  async photo(candidateId){
+   photos??=media.enabled();
+   return await photos?(await media.portraits([candidateId]))[0]?.url||'':'';
   }
+ };
+}
+async function openDocument(path,mediaId){
+ const actor=user?.id,g=generation;
+ const url=mediaId?await createCandidateMediaAdapter(db).download(mediaId):unwrap(await db.storage.from(jobsConfig.cvBucket).createSignedUrl(path,60)).signedUrl;
+ if(actor===user?.id&&g===generation)openPrivateMedia(document,url);
+}
+// "My applications" shows candidates their own records. Staff use jobs-applications.js.
+const roleTitle=row=>row.vacancy_id===null&&row.vacancy_title==='General introduction'?t('General introduction','Giới thiệu chung'):row.vacancy_title;
+async function renderApplications(){
+ const target=workspaceBody();
+ target.innerHTML=`<h1>${t('My applications','Hồ sơ của tôi')}</h1><div class="jobs-list" id="applications-list" aria-live="polite"></div><div class="jobs-pagination"><button data-action="previous" type="button">${t('Previous','Trước')}</button><span id="page-count"></span><button data-action="next" type="button">${t('Next','Tiếp')}</button></div><section id="application-detail"></section>`;
+ candidateFilesHost??=document.createElement('div');
+ target.querySelector('#applications-list').before(candidateFilesHost);
+ if(candidateFilesPage)candidateFilesPage.setLanguage(language);
+ else {
+  const actor=user.id,g=generation;
+  candidateFilesPage=mountCandidateMedia(candidateFilesHost,{adapter:createCandidateMediaAdapter(db),candidateId:actor,language,
+   allowed:()=>generation===g&&user?.id===actor&&view==='mine',notify:success,
+   onMutate:()=>{if(selected?.id)void guarded(()=>openApplication(selected.id,{scroll:false})).catch(()=>{});}});
  }
  await loadApplications();
 }
-let filterValues={},total=0,applicationsRequest=0;
+let total=0,applicationsRequest=0;
 async function loadApplications(){
  const currentGeneration=generation,request=++applicationsRequest,requestedPage=page;
  const list=$('#applications-list');
@@ -407,53 +411,42 @@ async function loadApplications(){
  if(list&&!hasRows)list.querySelector('.jobs-empty')?.remove();
  const stop=startLattice(list,{pattern:'ripple',grid:4,label:t('Loading applications…','Đang tải hồ sơ…'),status:false,reserve:!hasRows});
  try{
- const r=await deadline(applicationList({page:requestedPage,...(view==='applications'?filterValues:{candidateId:user.id})}));
+ const r=await deadline(applicationList({page:requestedPage,candidateId:user.id}));
  if(currentGeneration!==generation||request!==applicationsRequest||!user)return;
  total=r.total;
- $('#applications-list').innerHTML=r.records.length?r.records.map(a=>`<article class="jobs-record"><header><div><h2>${esc(a.vacancy_title)}</h2><p class="jobs-meta">${esc(a.receipt_code)} · ${new Date(a.created_at).toLocaleDateString(language==='vi'?'vi-VN':'en-GB')}${view==='applications'?` · ${esc(a.jobs_candidates?.full_name)}`:''}</p></div><span class="jobs-stage">${stageLabel(a.stage)}</span></header><button data-action="open-application" data-id="${a.id}" type="button">${t('View application','Xem hồ sơ')}</button></article>`).join(''):view==='applications'?`<p class="jobs-empty">${t('No applications match this view.','Chưa có hồ sơ phù hợp.')}</p>`:`<div class="jobs-empty"><h2>${t('No applications yet','Bạn chưa có hồ sơ ứng tuyển')}</h2><p>${t('Your submitted applications and recruitment updates will appear here. Find an open vacancy or introduce yourself to the Jobs team.','Hồ sơ đã nộp và cập nhật tuyển dụng sẽ xuất hiện tại đây. Hãy tìm vị trí đang tuyển hoặc giới thiệu bản thân với đội ngũ Jobs.')}</p><div class="jobs-row-actions"><a class="jobs-link-button" href="./#opportunities">${t('Find vacancies','Tìm việc làm')}</a><a class="jobs-link-button" href="portal.html?access=candidate&view=apply">${t('Introduce yourself','Giới thiệu bản thân')}</a></div></div>`;
+ $('#applications-list').innerHTML=r.records.length?r.records.map(a=>`<article class="jobs-record"><header><div><h2>${esc(roleTitle(a))}</h2><p class="jobs-meta">${esc(a.receipt_code)} · ${new Date(a.created_at).toLocaleDateString(language==='vi'?'vi-VN':'en-GB')}</p></div><span class="jobs-stage">${stageLabel(a.stage)}</span></header><button data-action="open-application" data-id="${a.id}" type="button">${t('View application','Xem hồ sơ')}</button></article>`).join(''):`<div class="jobs-empty"><h2>${t('No applications yet','Bạn chưa có hồ sơ ứng tuyển')}</h2><p>${t('Your submitted applications and recruitment updates will appear here. Find an open vacancy or introduce yourself to the Jobs team.','Hồ sơ đã nộp và cập nhật tuyển dụng sẽ xuất hiện tại đây. Hãy tìm vị trí đang tuyển hoặc giới thiệu bản thân với đội ngũ Jobs.')}</p><div class="jobs-row-actions"><a class="jobs-link-button" href="./#opportunities">${t('Find vacancies','Tìm việc làm')}</a><a class="jobs-link-button" href="portal.html?access=candidate&view=apply">${t('Introduce yourself','Giới thiệu bản thân')}</a></div></div>`;
  $('#page-count').textContent=t(`Page ${requestedPage} · ${total} applications`,`Trang ${requestedPage} · ${total} hồ sơ`);$('[data-action="previous"]').disabled=requestedPage<=1;$('[data-action="next"]').disabled=requestedPage*20>=total;
  }catch(error){if(currentGeneration===generation&&request===applicationsRequest&&user)throw error;}
  finally{stop();}
 }
-const allowedStages=s=>({submitted:['submitted','screening','rejected','withdrawn'],screening:['screening','shortlisted','rejected','withdrawn'],shortlisted:['shortlisted','interview','rejected','withdrawn'],interview:['interview','offer','rejected','withdrawn'],offer:['offer','hired','rejected','withdrawn']}[s]||[s]);
 let detailRequest;
-async function openApplication(id,{scroll=true,preserveStage=false}={}){
+async function openApplication(id,{scroll=true}={}){
  // A background refresh after saving A must not supersede a click on B.
  if(!scroll&&(selected?.id!==id||detailRequest?.id!==id))return;
- const recruiting=access==='staff'&&caps.recruit,g=generation;
- const request=detailRequest={id},target=$('#application-detail');
+ const g=generation,request=detailRequest={id},target=$('#application-detail');
  const current=()=>g===generation&&detailRequest===request&&target?.isConnected;
+ const related=table=>db.from(table).select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100);
  let results;
  try{
-  results=await Promise.all([db.from('jobs_applications').select('*,jobs_candidates(full_name,email,phone,current_location)').eq('id',id).single(),db.from('jobs_application_events').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),db.from('jobs_application_documents').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(100),recruiting?db.from('jobs_recruitment_notes').select('*').eq('application_id',id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]})]);
+  results=await Promise.all([db.from('jobs_applications').select('*').eq('id',id).single(),related('jobs_application_events'),related('jobs_application_documents')]);
  }catch(error){if(current())throw error;return;}
  if(!current())return;
- const [application,events,documents,notes]=results.map(unwrap);
- const noteDraft=!scroll?$('#note-form textarea')?.value:null;
- const stageForm=preserveStage?$('#transition-form'):null;
- const stageDraft=stageForm?[stageForm.elements.stage.value,stageForm.elements.assignee.value]:null;
- selected=application;const p=selected.jobs_candidates||{};
- target.innerHTML=`<article class="jobs-record"><h2>${esc(selected.receipt_code)}</h2><p>${esc(selected.vacancy_title)} · <span class="jobs-stage">${stageLabel(selected.stage)}</span></p>${recruiting?`<p>${esc(p.full_name)} · ${esc(p.email)} · ${esc(p.phone)} · ${esc(p.current_location)}</p>`:''}<pre>${esc(selected.message)}</pre><div class="jobs-detail-grid"><section><h3>${t('Progress (latest 100 events)','Tiến độ (100 hoạt động gần nhất)')}</h3><ol>${events.map(e=>`<li>${stageLabel(e.stage)} · ${new Date(e.created_at).toLocaleString(language==='vi'?'vi-VN':'en-GB')}</li>`).join('')}</ol></section><section><h3>${t('Private documents (latest 100)','Tài liệu riêng tư (100 tệp gần nhất)')}</h3><ul>${documents.map(d=>`<li><button type="button" data-action="document" data-path="${esc(d.object_path)}" data-media-id="${esc(d.storage_provider==='r2'?d.candidate_media_id:'')}">${esc(d.file_name)}</button></li>`).join('')}</ul>${selected.candidate_id===user.id?`<form id="upload-cv"><label>${t('Attach CV: PDF or DOCX, up to 10 MB','Đính kèm CV: PDF hoặc DOCX, tối đa 10 MB')}<input type="file" name="cv" accept=".pdf,.docx" required></label><button type="submit" data-button-variant="confirm">${t('Upload privately','Tải lên riêng tư')}</button></form>`:''}</section></div>${recruiting?`<form id="transition-form"><div class="jobs-form-grid"><label>${t('Recruitment stage','Giai đoạn tuyển dụng')}<select name="stage">${allowedStages(selected.stage).map(s=>`<option value="${s}" ${s===selected.stage?'selected':''}>${stageLabel(s)}</option>`).join('')}</select></label><label>${t('Assigned recruiter','Chuyên viên phụ trách')}<select name="assignee"><option value="">${t('Unassigned','Chưa phân công')}</option>${roster.map(s=>`<option value="${s.user_id}" ${s.user_id===selected.assigned_staff_id?'selected':''}>${esc(s.full_name)}</option>`).join('')}</select></label></div><button type="submit" data-button-variant="save">${t('Save stage and assignment','Lưu giai đoạn và phân công')}</button></form><h3>${t('Private recruitment notes','Ghi chú tuyển dụng riêng tư')}</h3>${notes.map(n=>`<p>${esc(n.body)}</p>`).join('')}<p class="jobs-meta">${t('Latest 20 notes. Notes are not visible to candidates.','20 ghi chú gần nhất. Ứng viên không xem được ghi chú.')}</p><form id="note-form"><label>${t('New note','Ghi chú mới')}<textarea name="body" required maxlength="5000"></textarea></label><button type="submit" data-button-variant="confirm">${t('Add private note','Thêm ghi chú riêng tư')}</button></form>`:''}</article>`;
- const note=$('#note-form textarea');
- if(note&&noteDraft!=null)note.value=noteDraft;
- if(stageDraft){
-  const form=$('#transition-form');
-  for(const [index,name] of ['stage','assignee'].entries()){
-   const select=form?.elements[name],value=stageDraft[index];
-   if([...select?.options||[]].some(option=>option.value===value))select.value=value;
-  }
- }
+ const [application,events,documents]=results.map(unwrap);
+ // Assigning a recruiter repeats the current stage, which is not progress for the candidate.
+ const progress=events.filter((event,index)=>event.stage!==events[index+1]?.stage);
+ selected=application;
+ target.innerHTML=`<article class="jobs-record"><h2>${esc(selected.receipt_code)}</h2><p>${esc(roleTitle(selected))} · <span class="jobs-stage">${stageLabel(selected.stage)}</span></p><pre>${esc(selected.message)}</pre><div class="jobs-detail-grid"><section><h3>${t('Progress','Tiến độ')}</h3><ol>${progress.map(e=>`<li>${stageLabel(e.stage)} · ${new Date(e.created_at).toLocaleString(language==='vi'?'vi-VN':'en-GB')}</li>`).join('')}</ol></section><section><h3>${t('Private documents','Tài liệu riêng tư')}</h3><ul>${documents.map(d=>`<li><button type="button" data-action="document" data-path="${esc(d.object_path)}" data-media-id="${esc(d.storage_provider==='r2'?d.candidate_media_id:'')}">${esc(d.file_name)}</button></li>`).join('')}</ul>${selected.candidate_id===user.id?`<form id="upload-cv"><label>${t('Attach CV: PDF or DOCX, up to 10 MB','Đính kèm CV: PDF hoặc DOCX, tối đa 10 MB')}<input type="file" name="cv" accept=".pdf,.docx" required></label><button type="submit" data-button-variant="confirm">${t('Upload privately','Tải lên riêng tư')}</button></form>`:''}</section></div></article>`;
  if(scroll)$('#application-detail').scrollIntoView({block:'start',behavior:'smooth'});
 }
 async function authenticate(){
  clearTimeout(authSyncTimer);
  const previousStaff=access==='staff'&&!recovery?user?.id:null;
- const g=++generation;clearWorkspace(false,Boolean(previousStaff));user=null;caps={};roster=[];capabilityError=false;loading=true;status('');renderChrome();
+ const g=++generation;clearWorkspace(Boolean(previousStaff));user=null;caps={};roster=[];capabilityError=false;loading=true;status('');renderChrome();
  try{
   const r=await deadline(db.auth.getUser());if(g!==generation)return;
   if(r.error&&r.error.name!=='AuthSessionMissingError')throw r.error;
   user=r.data?.user||null;
-  if(previousStaff&&user?.id!==previousStaff)$('#workspace-nav').replaceChildren();
+  if(previousStaff&&user?.id!==previousStaff){forgetApplications(window,previousStaff);$('#workspace-nav').replaceChildren();}
   if(user&&!recovery){
    try{const nextCaps=await deadline(capabilities());if(g!==generation)return;caps=nextCaps||{};}
    catch(e){if(g!==generation)return;capabilityError=true;status(t('Your Jobs permissions could not be loaded. Check your connection and try again.','Chưa thể tải quyền Jobs của bạn. Kiểm tra kết nối rồi thử lại.'),true,true);}
@@ -472,10 +465,10 @@ const updateLanguageSwitch=mountLanguageSwitch($('#portal-language'),language,ne
  renderChrome();renderAuth(true);
  if(user&&!loading&&!recovery&&!pendingRecoveryToken)nav();
  vacancyOrder?.setLanguage(language);
- vacancyStorage?.setLanguage(language);
  if(cms)cms.setLanguage(language);
  else if(staffPage)staffPage.setLanguage(language);
  else if(talentPage)talentPage.setLanguage(language);
+ else if(applicationsPage)applicationsPage.setLanguage(language);
  else if(mediaPage)mediaPage.setLanguage(language);
  else if(view==='apply'&&$('#persistent-application'))$('#persistent-application').dispatchEvent(new Event('jobs:language'));
  else if(!vacancyOrder&&user&&!loading&&!recovery&&!pendingRecoveryToken)void renderView().catch(e=>status(errorText(e,language),true,true));
@@ -500,6 +493,7 @@ const profilePhoto=mountJobsProfileAvatar($('#jobs-photo-dialog'),{
 });
 function showSignedOut(){
  clearTimeout(authSyncTimer);
+ if(user)forgetApplications(window,user.id);
  generation++;clearWorkspace();user=null;caps={};roster=[];recovery=false;loading=false;status('');renderChrome();renderAuth();
 }
 function beginPasswordRecovery(nextUser){
@@ -539,7 +533,7 @@ document.addEventListener('click',event=>{
  if(action==='previous'&&page>1){page--;void guarded(loadApplications).catch(()=>{});}
  if(action==='next'&&page*20<total){page++;void guarded(loadApplications).catch(()=>{});}
  if(action==='open-application')void guarded(()=>openApplication(b.dataset.id)).catch(()=>{});
- if(action==='document')void guarded(async()=>{const actor=user?.id,g=generation;const url=b.dataset.mediaId?await createCandidateMediaAdapter(db).download(b.dataset.mediaId):unwrap(await db.storage.from(jobsConfig.cvBucket).createSignedUrl(b.dataset.path,60)).signedUrl;if(actor===user?.id&&g===generation)openPrivateMedia(document,url);}).catch(()=>{});
+ if(action==='document')void guarded(()=>openDocument(b.dataset.path,b.dataset.mediaId)).catch(()=>{});
  if(action==='register'||action==='reset')void guarded(async()=>{
   const f=$('#auth-form');if(!f||recovery||action==='register'&&access==='staff')return;if(action==='register'&&!f.reportValidity())return;if(action==='register'&&f.elements.password.value.length<12){status(t('Use at least 12 characters for a new password.','Mật khẩu mới cần có ít nhất 12 ký tự.'),true);return;}const email=f.elements.email.value;if(!email||!f.elements.email.checkValidity()){f.elements.email.reportValidity();return;}
   b.disabled=true;const stopConnection=startLattice(f,{pattern:'dots',grid:3,label:t('Connecting securely…','Đang kết nối an toàn…'),status:true});try{const redirect=new URL('./portal.html',location.href).href;
@@ -549,7 +543,7 @@ document.addEventListener('click',event=>{
  }).catch(()=>{});
 });
 document.addEventListener('submit',event=>{
- const form=event.target;if(!['auth-form','persistent-application','application-filters','transition-form','note-form','upload-cv'].includes(form.id))return;event.preventDefault();const button=form.querySelector('button[type="submit"]');if(button?.disabled)return;const data=new FormData(form);
+ const form=event.target;if(!['auth-form','persistent-application','upload-cv'].includes(form.id))return;event.preventDefault();const button=form.querySelector('button[type="submit"]');if(button?.disabled)return;const data=new FormData(form);
  void guarded(async()=>{
   const actor=user?.id,currentGeneration=generation;
   if(button)button.disabled=true;
@@ -573,15 +567,16 @@ document.addEventListener('submit',event=>{
     const u=new URL(location.href);u.searchParams.delete('vacancy');u.searchParams.set('view','mine');history.replaceState({},'',u);currentViewUrl=u.href;view='mine';await renderView();
     if(!uploaded)status(t('Your CV upload failed; open your application to retry.','Tải CV thất bại; mở hồ sơ để thử lại.'),true);
    }
-   if(form.id==='application-filters'){filterValues=Object.fromEntries(data);page=1;await loadApplications();}
-   if(form.id==='transition-form'){const id=selected.id,updated=await transitionApplication(id,String(data.get('stage')),String(data.get('assignee')),selected.version);if(actor!==user?.id||currentGeneration!==generation)return;if(selected?.id===id)selected=updated;status('');success(t('Stage and assignment saved.','Đã lưu giai đoạn và phân công.'));void loadRecruitmentStats(true);await loadApplications();if(currentGeneration===generation&&selected?.id===id)await openApplication(id,{scroll:false});}
-   if(form.id==='note-form'){const id=selected.id,body=String(data.get('body'));unwrap(await db.from('jobs_recruitment_notes').insert({application_id:id,body}));if(actor!==user?.id||currentGeneration!==generation)return;if(form.elements.body.value===body)form.reset();status('');success(t('Private note added.','Đã thêm ghi chú riêng tư.'));await openApplication(id,{scroll:false,preserveStage:true});}
    if(form.id==='upload-cv'){const id=selected.id;await uploadCv(selected,data.get('cv'));if(actor!==user?.id||currentGeneration!==generation)return;status('');success(t('Private CV saved.','Đã lưu CV riêng tư.'));void candidateFilesPage?.refresh();await openApplication(id,{scroll:false});}
   }finally{if(button?.isConnected)button.disabled=false;}
  }).catch(()=>{});
 });
 window.addEventListener('popstate',()=>{
  const nextUrl=new URL(location.href);
+ // Going between the list and an application stays on the page, so nothing reloads and notes being written are kept.
+ if(applicationsPage&&access==='staff'&&accessFromUrl(nextUrl)==='staff'&&nextUrl.searchParams.get('view')==='applications'){
+  currentViewUrl=nextUrl.href;applicationsPage.show(applicationFromUrl(nextUrl));return;
+ }
  if(!mayLeave()||pendingRecoveryToken||recovery){history.pushState({},'',currentViewUrl);return;}
  const nextAccess=accessFromUrl(nextUrl),sameStaffSession=access==='staff'&&nextAccess==='staff'&&user&&!loading&&!recovery;
  access=nextAccess;view=nextUrl.searchParams.get('view')||'';staffCollection=collectionFromUrl(nextUrl);currentViewUrl=nextUrl.href;
@@ -604,7 +599,7 @@ async function refreshPermissions(denied=false){
  permissionRefreshing=true;const g=generation,id=user.id;
  try{
   const identity=await deadline(db.auth.getUser());if(g!==generation)return;
-  if(identity.error){if([401,403].includes(identity.error.status)||['AuthSessionMissingError','AuthInvalidJwtError'].includes(identity.error.name)||['session_not_found','user_banned','user_not_found','bad_jwt'].includes(identity.error.code)){generation++;clearWorkspace();user=null;caps={};roster=[];loading=false;renderChrome();renderAuth();}else if(denied||permissionDenied){generation++;clearWorkspace();caps={};roster=[];capabilityError=true;await renderView();}return;}
+  if(identity.error){if([401,403].includes(identity.error.status)||['AuthSessionMissingError','AuthInvalidJwtError'].includes(identity.error.name)||['session_not_found','user_banned','user_not_found','bad_jwt'].includes(identity.error.code)){generation++;clearWorkspace();forgetApplications(window,id);user=null;caps={};roster=[];loading=false;renderChrome();renderAuth();}else if(denied||permissionDenied){generation++;clearWorkspace();caps={};roster=[];capabilityError=true;await renderView();}return;}
   if(identity.data?.user?.id!==id){await authenticate();return;}
   const next=await deadline(capabilities());if(g!==generation)return;
   const keys=['role','read','edit','publish','media','recruit','view_staff','manage_staff','manage_admins'];

@@ -26,6 +26,6 @@ test('protected vacancy storage panel loads catalogue views lazily and offers on
  assert.ok(root.querySelector('[data-hold-to-confirm="cleanup"]'));
  api.setLanguage('vi');assert.match(root.querySelector('summary').textContent,/Quản lý kho ảnh/);
  assert.ok([...root.querySelectorAll('button')].some(button=>button.textContent==='Lịch sử xóa'));
- api.setVisible(false);assert.equal(root.hidden,true);
+ assert.match(root.textContent,/Ảnh gỡ khỏi tin tuyển dụng sẽ bị xóa vĩnh viễn/);
  api.destroy();assert.equal(root.children.length,0);
 });

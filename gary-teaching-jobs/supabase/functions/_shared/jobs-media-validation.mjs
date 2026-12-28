@@ -121,48 +121,6 @@ export function inspectStillImage(bytes, type, {maxBytes=10*1024*1024,maxEdge=12
   return size;
 }
 
-// AVIF uses an ISO media container. Check every top-level box boundary,
-// the declared compatible brand and the presence of image metadata/data.
-function mediaBoxes(view,start,end){
-  const boxes=[];
-  let offset=start;
-  while(offset+8<=end){
-    const length=view.getUint32(offset), type=view.getUint32(offset+4);
-    let header=8, size=length;
-    if(length===1){
-      if(offset+16>end)return;
-      const extended=view.getBigUint64(offset+8);
-      if(extended>BigInt(end-offset))return;
-      header=16;size=Number(extended);
-    }else if(length===0)size=end-offset;
-    if(size<header||offset+size>end)return;
-    if(boxes.length>=4096)return;
-    boxes.push({type,start:offset+header,end:offset+size});
-    offset+=size;
-  }
-  if(offset===end)return boxes;
-}
-
-export function validAvif(bytes) {
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  const boxes=mediaBoxes(view,0,bytes.length);
-  const ftyp=boxes?.[0];
-  if(ftyp?.type!==0x66747970||ftyp.end-ftyp.start<8||(ftyp.end-ftyp.start)%4!==0)return false;
-  const brand=index=>[0x61766966,0x61766973].includes(view.getUint32(index));
-  let branded=brand(ftyp.start);
-  for(let index=ftyp.start+8;!branded&&index+4<=ftyp.end;index+=4)branded=brand(index);
-  if(!branded)return false;
-  const hasData=boxes.some(box=>box.type===0x6d646174&&box.end>box.start);
-  const meta=boxes.find(box=>box.type===0x6d657461);
-  if(meta&&meta.end-meta.start>=4){
-    const children=mediaBoxes(view,meta.start+4,meta.end);
-    if(children&&[0x696c6f63,0x69696e66,0x69707270].every(type=>children.some(box=>box.type===type))
-      &&(hasData||children.some(box=>box.type===0x69646174&&box.end>box.start)))return true;
-  }
-  const movie=boxes.find(box=>box.type===0x6d6f6f76);
-  return Boolean(hasData&&movie&&mediaBoxes(view,movie.start,movie.end)?.some(box=>box.type===0x7472616b));
-}
-
 const latin1=new TextDecoder('latin1');
 export function validPdf(bytes){
   const head=latin1.decode(bytes.subarray(0,1024));

@@ -8,6 +8,7 @@ import {JSDOM, VirtualConsole} from 'jsdom';
 import {bindFeedbackDom} from './helpers/feedback-dom.mjs';
 import {mountJobsAccountMenu} from '../dist/jobs-account-menu.js';
 import {mountJobsPublicAccount} from '../dist/jobs-public-account.js';
+import {forgetApplications,mountApplications} from '../dist/jobs-applications.js';
 import {vacancyCard, vacancySlug, escapeText, safeLink} from '../dist/jobs-public-content.js';
 import * as jobsSeo from '../dist/jobs-seo.js';
 
@@ -127,6 +128,7 @@ function bootPortal(options = {}) {
   w.mountTalentPool = options.mountTalentPool || (root => { root.innerHTML = '<h1 id="talent-title">Talent</h1>'; return {ready: Promise.resolve(), canLeave: () => true, destroy() {}, setLanguage() {}}; });
   w.mountCms = options.mountCms || (root => { root.textContent = 'CMS'; return {ready: Promise.resolve(), canLeave: () => true, destroy() {}, setLanguage() {}, navigationState: () => ({kind: 'vacancy', view: 'content'})}; });
   w.applicationList = options.applicationList || (async () => ({records: [], total: 0}));
+  Object.assign(w, {mountApplications, forgetApplications, staffApplicationList: request => w.applicationList(request), applicationCounts: async () => null, applicationTotal: async () => 0});
   w.submitApplication = async () => ({receipt_code: 'GJ-1'});
   w.uploadCv = async () => {};
   w.transitionApplication = async () => ({});
@@ -538,7 +540,7 @@ test('recruitment refresh shows one Ripple over the current list and an empty re
     await wait(30);
     assert.equal(h.doc.querySelector('.lattice-loader'), null);
     assert.match(h.doc.querySelector('#applications-list').textContent, /No applications match this view/);
-    assert.equal(h.doc.querySelector('#applications-list .jobs-record'), null);
+    assert.equal(h.doc.querySelector('#applications-list .jobs-apps-row'), null);
   } finally { h.dom.window.close(); }
 });
 

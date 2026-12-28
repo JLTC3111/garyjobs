@@ -181,7 +181,6 @@ test('Jobs staff visibility, direct requests and media management respect the ex
    const vacancy=(await h.one("insert into public.jobs_cms_entries(kind,slug) values('vacancy','staff-test') returning id")).id;
    const path=owner.id+'/test.png';
    await q("insert into storage.objects(bucket_id,name) values('jobs-media',$1)",[path]);
-   await q("insert into public.jobs_cms_media(object_path,file_name,mime_type,size_bytes,alt_en,alt_vi,created_by) values($1,'Test','image/png',100,'Test','Ảnh',$2)",[path,owner.id]);
    await h.as(ids.editor);
    const image=(await h.one("select public.jobs_vacancy_image_reserve($1,'image/png',100,10,10) id",[vacancy])).id;
    await h.operator();
@@ -201,7 +200,6 @@ test('Jobs staff visibility, direct requests and media management respect the ex
     await expectError(q('select public.jobs_vacancy_image_forget_managed($1)',[r2Image]),'42501');
     await expectError(q('select * from public.jobs_vacancy_image_cleanup_claim()'),'42501');
     await expectError(q('select * from public.jobs_vacancy_image_cleanup_claim_managed()'),'42501');
-    assert.deepEqual(await rows('select id from public.jobs_cms_media'),[]);
     assert.deepEqual(await rows("select name from storage.objects where bucket_id='jobs-media'"),[]);
     await expectError(q("insert into storage.objects(bucket_id,name) values('jobs-media',$1)",[actor.id+'/disallowed.png']),'42501');
    }
@@ -211,7 +209,6 @@ test('Jobs staff visibility, direct requests and media management respect the ex
    await expectError(q('select public.jobs_vacancy_image_forget_managed($1)',[r2Image]),'42501');
    await h.as(owner.id);
    assert.deepEqual(await rows("select name from storage.objects where bucket_id='jobs-media'"),[{name:path}]);
-   assert.equal((await rows('select id from public.jobs_cms_media')).length,1);
    assert.equal((await h.one('select public.jobs_vacancy_image_forget($1) id',[image])).id,image);
    const claim=(await h.one('select public.jobs_vacancy_image_forget_managed($1) asset',[r2Image])).asset;
    assert.equal(claim.id,r2Image);assert.equal(claim.provider,'r2');assert.equal(claim.bucket,'jobs-vacancy-images-r2');assert.ok(claim.claim_token);

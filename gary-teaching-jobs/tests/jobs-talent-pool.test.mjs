@@ -22,7 +22,7 @@ const profile = {
 };
 const publishable = {...profile,status:'draft',version:3,placement_confirmed:true,consent_confirmed:true,portrait_ready:true};
 
-function workspace({rows=[candidate], writable=true, canPublish=false, options={}, candidateMedia, allowed=()=>true}={}) {
+function workspace({rows=[candidate], writable=true, canPublish=false, options={}, candidateMedia, candidateId, allowed=()=>true}={}) {
   const dom = new JSDOM('<main></main>',{pretendToBeVisual:true});
   const w=dom.window, root=w.document.querySelector('main');
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -44,7 +44,7 @@ function workspace({rows=[candidate], writable=true, canPublish=false, options={
     },
     ...options
   };
-  const controller=mountTalentPool(root,{adapter,canPublish,allowed,candidateMedia,notify:message=>calls.notify.push(message),openApplication:id=>calls.application.push(id)});
+  const controller=mountTalentPool(root,{adapter,canPublish,allowed,candidateMedia,candidateId,notify:message=>calls.notify.push(message),openApplication:id=>calls.application.push(id)});
   const get = selector => root.querySelector(selector);
   const click = async key => {get(`[data-talent-action="${key}"]`).click();await settle();};
   const update = (form,name,value) => {
@@ -55,6 +55,20 @@ function workspace({rows=[candidate], writable=true, canPublish=false, options={
   const submit=async form=>{get(form).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();};
   return {w,root,get,click,update,submit,calls,controller,close(){controller.destroy();w.close();}};
 }
+
+test('an application can open its candidate directly, also when that person is not on the first page',async()=>{
+  const asked=[];
+  const h=workspace({candidateId:'candidate-9',writable:false,options:{async profile(record,{writable}){asked.push({...record,writable});return {...candidate,id:'candidate-9',source:'applicant',full_name:'Linked Person'};}}});
+  try {
+    await h.controller.ready;await settle();
+    assert.deepEqual(asked,[{id:'candidate-9',source:'applicant',writable:false}]);
+    assert.equal(h.get('dialog').open,true);
+    assert.equal(h.get('#talent-profile-title').textContent,'Linked Person');
+    await h.click('close');
+    assert.equal(h.get('dialog').open,false);
+    assert.equal(h.w.document.activeElement,h.get('#talent-title'));
+  } finally { h.close(); }
+});
 
 test('directory and photo cards share records and filters, and open a translated recruiter profile',async()=>{
   const h=workspace({rows:[candidate,{...candidate,id:'other',full_name:'Taylor Green',email:'taylor@example.test',location:'Da Nang',experience_years:null}]});
@@ -203,6 +217,39 @@ test('the existing-applicant adapter falls back only for a missing directory RPC
   }
 });
 
+test('the candidate profile window resizes and goes full screen without losing its content or controls',async()=>{
+  const h=workspace();
+  const dialog=h.get('.talent-dialog'),toggle=()=>h.get('[data-gw-toggle]'),edge=()=>h.get('[data-gw-edge="se"]');
+  const width=()=>parseFloat(dialog.style.getPropertyValue('--gw-width'));
+  try {
+    await h.controller.ready;await h.click('open');
+    assert.equal(h.get('#talent-profile-title').textContent,candidate.full_name);
+    assert.equal(h.root.querySelectorAll('[data-gw-edge]').length,8);
+    assert.match(edge().getAttribute('aria-label'),/^Resize window: bottom right corner\. Use arrow keys/);
+    const start=width(),facts=h.get('.talent-dialog .talent-facts');
+    edge().dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}));
+    assert.equal(width(),start+64);
+    assert.equal(toggle().getAttribute('aria-label'),'Full screen');
+    toggle().click();
+    assert.ok(dialog.classList.contains('gw-maximized'));
+    assert.equal(toggle().getAttribute('aria-label'),'Exit full screen');
+    assert.equal(h.get('.talent-dialog .talent-facts'),facts,'changing size does not redraw the profile');
+    await h.click('edit');
+    assert.equal(h.get('#talent-profile-title').textContent,'Edit candidate');
+    assert.equal(h.root.querySelectorAll('[data-gw-toggle]').length,1);
+    assert.equal(h.get('.talent-dialog-header').lastElementChild,h.get('[data-talent-action=close]'));
+    await h.click('close');
+    assert.equal(dialog.open,false);
+    assert.equal(h.get('#talent-profile-title').textContent,'','a closed window keeps no candidate name');
+    h.controller.setLanguage('vi');
+    await h.click('open');
+    assert.ok(dialog.classList.contains('gw-maximized'),'the next profile opens the same way');
+    assert.equal(toggle().getAttribute('aria-label'),'Thoát toàn màn hình');
+    toggle().click();
+    assert.equal(width(),start+64);
+  } finally { h.close(); }
+});
+
 test('destroying a Talent Pool aborts pending reads and clears the recruiter view',async()=>{
   let finish, signal;
   const pending=new Promise(resolve=>{finish=resolve;});
@@ -216,15 +263,16 @@ test('destroying a Talent Pool aborts pending reads and clears the recruiter vie
 });
 
 test('staff and candidate portal entry points keep Talent Pool behind confirmed recruitment permission',async()=>{
-  for(const [access,caps,expected] of [
-    ['staff',{recruit:true},true], ['staff',{read:true,publish:true},false], ['candidate',{recruit:true},false]
+  for(const [access,caps,expected,listed] of [
+    ['staff',{recruit:true},true,true], ['staff',{read:true,publish:true},false,true], ['candidate',{recruit:true},false,false]
   ]){
     let reads=0;
     const h=await staffPortal({access,caps,view:'talent',talent:{async list(){
       reads++;return {records:[candidate],total:1,writable:true};
     }}});
     try{
-      assert.equal(!!h.doc.querySelector('[data-jobs-nav-group=recruitment] [data-view=talent]'),expected);
+      assert.equal(!!h.doc.querySelector('[data-jobs-nav-group=recruitment] [data-view=talent]'),listed);
+      assert.equal(/You do not have permission to view this page/.test(h.doc.querySelector('#workspace-view').textContent),listed&&!expected);
       assert.equal(!!h.doc.querySelector('#talent-title'),expected);
       assert.equal(reads,expected?1:0);
       if(expected){
@@ -279,6 +327,86 @@ test('the showcase stays hidden when the public read is unavailable or expired',
   dom.window.close();
 });
 
+const choosePhoto=async(h,name='portrait.jpg')=>{
+ const field=h.get('[data-talent-photo] input'),file=new h.w.File(['image'],name,{type:'image/jpeg'});
+ Object.defineProperty(field,'files',{value:[file],configurable:true});
+ field.dispatchEvent(new h.w.Event('change',{bubbles:true}));await settle();
+ return file;
+};
+const applicantWithoutPhoto={...candidate,source:'applicant',portrait_url:''};
+
+test('staff add or change a candidate photo directly from the profile header',async()=>{
+ let photo='',uploads=[],pickers=0;
+ const candidateMedia={enabled:async()=>true,list:async()=>({enabled:true,items:[],portrait_url:photo}),
+  upload:async payload=>{uploads.push(payload);photo='https://example.test/photo-'+uploads.length;}};
+ const h=workspace({rows:[applicantWithoutPhoto],writable:false,candidateMedia});
+ const button=()=>h.get('[data-talent-action=photo]');
+ try{
+  await h.controller.ready;await h.click('open');await settle();
+  assert.equal(button().textContent,'Add photo');
+  assert.equal(button().disabled,false);
+  h.get('[data-talent-photo] input').addEventListener('click',()=>{pickers++;});
+  await h.click('photo');
+  assert.equal(pickers,1);
+  const file=await choosePhoto(h);
+  assert.deepEqual(uploads,[{candidateId:candidate.id,kind:'portrait',file}]);
+  assert.equal(h.get('.talent-profile-head img').src,photo);
+  assert.equal(h.get('tbody .talent-portrait img').src,photo);
+  assert.deepEqual(h.calls.notify,['Profile photo saved.']);
+  assert.equal(button().textContent,'Change photo');
+  h.controller.setLanguage('vi');
+  assert.equal(button().textContent,'Đổi ảnh');
+  assert.equal(button().disabled,false);
+  await choosePhoto(h,'newer.jpg');
+  assert.equal(h.get('.talent-profile-head img').src,'https://example.test/photo-2');
+  assert.equal(h.calls.notify.at(-1),'Đã lưu ảnh hồ sơ.');
+ }finally{h.close();}
+});
+
+test('a failed profile photo explains itself beside the photo and can be retried',async()=>{
+ let finish,photo='';
+ const candidateMedia={enabled:async()=>true,list:async()=>({enabled:true,items:[],portrait_url:photo}),
+  upload:()=>new Promise((resolve,reject)=>{finish={resolve,reject};})};
+ const h=workspace({rows:[applicantWithoutPhoto],writable:false,candidateMedia});
+ const button=()=>h.get('[data-talent-action=photo]'),alert=()=>h.get('[data-talent-photo] [role=alert]');
+ try{
+  await h.controller.ready;await h.click('open');await settle();
+  await choosePhoto(h);
+  assert.equal(button().textContent,'Uploading photo…');
+  assert.equal(button().disabled,true);
+  await h.click('close');
+  assert.equal(h.get('dialog').open,true);
+  finish.reject(new Error('jobs.media_invalid'));await settle();
+  assert.match(alert().textContent,/JPG, PNG or WebP photo up to 10 MB/);
+  assert.equal(h.get('[data-talent-media] [role=alert]'),null);
+  assert.equal(h.get('.talent-profile-head img'),null);
+  assert.deepEqual(h.calls.notify,[]);
+  assert.equal(button().textContent,'Add photo');
+  assert.equal(button().disabled,false);
+  await choosePhoto(h);
+  assert.equal(alert(),null);
+  photo='https://example.test/retried';finish.resolve();await settle();
+  assert.equal(h.get('.talent-profile-head img').src,photo);
+  assert.deepEqual(h.calls.notify,['Profile photo saved.']);
+ }finally{h.close();}
+});
+
+test('re-uploading an older photo is not reported as saved, and candidates without an account have no photo button',async()=>{
+ const items=[['old','2026-12-01'],['new','2026-12-20']].map(([id,day])=>({id,kind:'portrait',state:'ready',file_name:id+'.jpg',size_bytes:1024,ready_at:day+'T00:00:00Z'}));
+ const candidateMedia={enabled:async()=>true,list:async()=>({enabled:true,items,portrait_url:'https://example.test/new'}),upload:async()=>({id:'old'})};
+ const h=workspace({rows:[applicantWithoutPhoto,{...candidate,id:'manual',full_name:'Zoe Manual',email:'zoe@example.test'}],writable:false,candidateMedia});
+ try{
+  await h.controller.ready;await h.click('open');await settle();
+  await choosePhoto(h);
+  assert.match(h.get('[data-talent-photo] [role=alert]').textContent,/newer one is still shown/);
+  assert.deepEqual(h.calls.notify,[]);
+  await h.click('close');
+  h.root.querySelectorAll('[data-talent-action=open]')[1].click();await settle();
+  assert.equal(h.get('#talent-profile-title').textContent,'Zoe Manual');
+  assert.equal(h.get('[data-talent-photo]'),null);
+ }finally{h.close();}
+});
+
 test('applicant modal exposes a private photo upload and shows disabled provider status',async()=>{
  let enabled=true,photo='',uploads=[];
  const candidateMedia={enabled:async()=>enabled,list:async()=>({enabled,items:[],portrait_url:photo}),
@@ -300,5 +428,6 @@ test('applicant modal exposes a private photo upload and shows disabled provider
   h.get('[data-media-action=refresh]').click();await settle();
   assert.match(h.get('[data-talent-media]').textContent,/uploads are disabled/);
   assert.equal(h.get('[data-candidate-media-upload]'),null);
+  assert.equal(h.get('[data-talent-photo]').hidden,true);
  }finally{h.close();}
 });

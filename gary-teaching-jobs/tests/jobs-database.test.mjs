@@ -132,15 +132,13 @@ test('CV reservations recover one verified attachment without disturbing existin
   assert.equal((await documents()).rows.length,2);
  }finally{await h.db.close();}
 });
-test('vacancy required fields, expiry and bilingual media metadata are enforced below the UI',async()=>{
+test('vacancy required fields and expiry are enforced below the UI',async()=>{
  const h=await setup();try{
   await h.as(ids.admin);const employers={};for(const kind of ['employer','category','location'])employers[kind]=await h.publish(h.record(kind,kind+'-one'));
   let r=await h.save(h.record('vacancy','missing-reference',{closes_on:'2099-12-31',contact_email:'jobs@example.test'}));r=await h.transition(r,'review');await assert.rejects(()=>h.transition(r,'published'),error=>{const issues=JSON.parse(error.detail).issues;assert.deepEqual(issues.map(issue=>issue.field),['data.employer_name_en','data.category_slug','data.location_slug']);return true;});
   const vacancy=await h.publish(h.record('vacancy','active-role',{employer_slug:'employer-one',category_slug:'public',location_slug:'hanoi',closes_on:'2099-12-31',contact_email:'jobs@example.test'}));
   await assert.rejects(()=>h.transition(employers.employer,'archived'),/reference_in_use/);
   let renamed=await h.save({...employers.employer,slug:'new-employer'});renamed=await h.transition(renamed,'review');await assert.rejects(()=>h.transition(renamed,'published'),/reference_in_use/);
-  await assert.rejects(()=>h.q("insert into public.jobs_cms_media(object_path,file_name,mime_type,size_bytes,alt_en,alt_vi) values($1,'photo.png','image/png',100,'Photo','')",[ids.admin+'/photo.png']),/check constraint/);
-  await h.q("insert into public.jobs_cms_media(object_path,file_name,mime_type,size_bytes,alt_en,alt_vi) values($1,'photo.png','image/png',100,'A classroom','Một lớp học')",[ids.admin+'/photo.png']);
   await h.db.exec('reset role');await h.q("update public.jobs_public_content set expires_on='2000-01-01' where id=$1",[vacancy.id]);await h.as(null);
   assert.equal((await h.one("select count(*)::int n from public.jobs_public_content where kind='vacancy'")).n,0);
  }finally{await h.db.close();}

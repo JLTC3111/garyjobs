@@ -117,7 +117,10 @@ html[data-jobs-theme="dark"] {
 }
 [data-hold-to-confirm="withdraw"] { --hold-confirm-accent: var(--action-withdraw-hover, var(--action-amber-hover)); }
 [data-hold-to-confirm="unpublish"][data-button-variant="save-draft"] { --hold-confirm-accent: var(--action-blue-hover); }
-[data-hold-to-confirm="delete"] {
+/* The held button turns pale. A fill in the same red as the button could not be seen. */
+[data-button-variant="danger"]:where([data-hold-to-confirm="delete"], [data-hold-to-confirm="cleanup"]) {
+  --action-hover: color-mix(in srgb, var(--action-danger-tint) 90%, var(--action-danger-border));
+  --action-hover-ink: var(--action-danger-ink);
   --hold-confirm-fill: color-mix(in srgb, var(--action-red) 65%, var(--action-danger-border));
 }
 [data-hold-to-confirm]::before {

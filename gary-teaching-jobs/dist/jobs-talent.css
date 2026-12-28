@@ -152,17 +152,30 @@
 .talent-filter-actions { grid-column: 1/-1; justify-content: flex-end; padding-top: .15rem; }
 .talent-results-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; margin: 1rem 0 .65rem; }
 .talent-results-toolbar :is(.talent-count,.talent-views) { margin: 0; }
-.talent-dialog { width: min(48rem,calc(100% - 1.5rem)); }
-.talent-dialog-header { align-items: center; padding-bottom: .8rem; border-bottom: 1px solid var(--jobs-portal-line); }
+/* The shared editor workspace adds the resize edges, the full-screen button and the size. */
+.talent-dialog {
+  --cms-surface: var(--jobs-portal-surface);
+  --cms-ink: var(--jobs-portal-ink);
+  --cms-line: var(--jobs-portal-line);
+}
+.talent-dialog.gw-editor.gw-maximized { left: 0; top: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+.talent-dialog.gw-mobile .gw-editor-controls { display: none; }
 .talent-dialog-header button { flex: none; }
+.talent-dialog [data-talent-dialog-body] { align-content: start; }
 .talent-profile-head { padding: .85rem; border-radius: .75rem; background: var(--jobs-portal-soft); }
 .talent-profile-head p { margin: .35rem 0 0; }
+.talent-photo { margin-top: .6rem; }
 .talent-dialog .talent-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
 .talent-dialog .talent-facts div { display: grid; grid-template-columns: minmax(0,1fr); gap: .2rem; border: 1px solid var(--jobs-portal-line); border-radius: .6rem; padding: .65rem .8rem; }
 .talent-dialog .talent-facts dd { text-align: start; font-weight: 550; }
 .talent-linked ul { display: grid; gap: .55rem; }
 .talent-linked li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .65rem 1rem; padding: .75rem; border: 1px solid var(--jobs-portal-line); border-radius: .65rem; overflow-wrap: anywhere; }
 .talent-linked li button { justify-self: end; }
+@container editor-workspace (width >= 62rem) {
+  .talent-dialog [data-talent-dialog-body] { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+  .talent-dialog [data-talent-dialog-body] > :not([data-talent-media],.talent-linked,.talent-showcase-panel) { grid-column: 1/-1; }
+  .talent-dialog .talent-facts { grid-template-columns: repeat(auto-fit,minmax(14rem,1fr)); }
+}
 @media (max-width: 950px) { .talent-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 550px) {
   .talent-filters, .talent-dialog .talent-facts, .talent-linked li { grid-template-columns: minmax(0,1fr); }

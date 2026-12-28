@@ -61,19 +61,44 @@ test('private documents require a PDF trailer or actual OOXML package entries',a
   assert.equal(validPdf(Buffer.from('%PDF-1.7\nunfinished')),false);
 });
 
-test('Jobs R2 media preserves private ownership, verified uploads, quarantine and explicit permanent deletion',async()=>{
-  const db=new PGlite(),objects=new Map();
+async function jobsDatabase(files){
+  const db=new PGlite();
+  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
+    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
+    grant usage on schema auth,storage to anon,authenticated;
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,metadata jsonb,user_metadata jsonb);
+    alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
+  // Use the real migration chain, including the Jobs-only recruiter predicates.
+  for(const file of files)await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+  return db;
+}
+
+test('removing the Media Library stops while it holds anything and leaves the CV rules alone',async()=>{
+  const removal=migrations.find(file=>file.endsWith('_jobs_media_library_removal.sql'));
+  const db=await jobsDatabase(migrations.slice(0,migrations.indexOf(removal)));
   try{
-    await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;
-      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,is_anonymous boolean default false,banned_until timestamptz);
-      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
-      grant usage on schema auth,storage to anon,authenticated;
-      create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-      create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,metadata jsonb,user_metadata jsonb);
-      alter table storage.objects enable row level security;grant select,insert,update,delete on storage.objects to anon,authenticated;`);
-    // Use the real migration chain, including the Jobs-only recruiter predicates.
-    for(const file of migrations)await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
+    const sql=await readFile(new URL('../supabase/migrations/'+removal,import.meta.url),'utf8');
+    const rules=async()=>(await db.query("select policyname,cmd,roles::text,qual,with_check from pg_policies where schemaname='storage' and policyname like 'jobs_storage_%' order by policyname")).rows;
+    const library=async()=>(await db.query("select to_regclass('public.jobs_cms_media')::text as images,to_regclass('jobs_private.cms_r2_uploads')::text as uploads,to_regprocedure('public.jobs_media_cms_reference(uuid)')::text as reference,(select count(*)::int from pg_policies where policyname like 'jobs_media_%') as rules")).rows[0];
+    const before=await rules(),present=await library();
+    assert.equal(before.length,5);assert.equal(present.images,'jobs_cms_media');assert.equal(present.rules,4);
+    await db.query("insert into storage.objects(bucket_id,name) values('jobs-media','left-behind.png')");
+    await assert.rejects(()=>db.exec(sql),/The Media Library is not empty/);
+    await db.exec('rollback');
+    assert.deepEqual(await library(),present);
+    await db.query("delete from storage.objects where bucket_id='jobs-media'");
+    await db.exec(sql);
+    assert.deepEqual(await library(),{images:null,uploads:null,reference:null,rules:0});
+    assert.deepEqual(await rules(),before);
+  }finally{await db.close();}
+});
+
+test('Jobs R2 media preserves private ownership, verified uploads, quarantine and explicit permanent deletion',async()=>{
+  const db=await jobsDatabase(migrations),objects=new Map();
+  try{
     for(const id of [candidate,other,recruiter,editor,owner,administrator])await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,id+'@example.test']);
     for(const id of [candidate,other])await db.query('insert into public.jobs_candidates(id,full_name,email) values($1,$2,$3)',[id,'Candidate',id+'@example.test']);
     await db.query("insert into jobs_private.staff_members(user_id,role) values($1,'recruiter'),($2,'editor')",[recruiter,editor]);
@@ -169,18 +194,15 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     const unified=jobsMediaHandler({namespace:'staging-ref',storage,authenticate:async header=>header?.slice(7)||null,
       role:actor=>serviceRpc('jobs_media_admin_role',{p_actor:actor}),rpc:serviceRpc,cleanupKey:'fixture-only'});
     const manage=(actor,data)=>unified(new Request('https://example.test/jobs-media',{method:'POST',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:JSON.stringify(data)}));
-    const cmsUpload=(actor)=>unified(new Request('https://example.test/jobs-media',{method:'PUT',headers:{authorization:'Bearer '+actor,'content-type':'image/png',
-      'x-jobs-media-action':'cms','x-jobs-file-name':'fixture.png','x-jobs-alt-en':'Image fixture','x-jobs-alt-vi':encodeURIComponent('Ảnh fixture')},body:png}));
     const avatarUpload=(actor,expected='none')=>unified(new Request('https://example.test/jobs-media',{method:'PUT',headers:{authorization:'Bearer '+actor,'content-type':'image/webp',
       'x-jobs-media-action':'avatar','x-jobs-avatar-owner':actor,'x-jobs-avatar-version':expected},body:imageBytes}));
-    await db.exec('update jobs_private.media_r2_settings set cms_enabled=true,avatar_enabled=true');
-    assert.equal((await cmsUpload(administrator)).status,403);
-    const cms=await cmsUpload(owner);assert.equal(cms.status,200,await cms.clone().text());
-    const cm=await cms.json();
-    assert.equal(cm.storage_provider,'r2');
-    assert.equal((await (await cmsUpload(owner)).json()).id,cm.id);
-    const served=await unified(new Request('https://example.test/jobs-media?image='+cm.id));
-    assert.equal(served.status,200);assert.deepEqual(new Uint8Array(await served.arrayBuffer()),png);
+    await db.exec('update jobs_private.media_r2_settings set avatar_enabled=true');
+    // The Media Library's upload, public image, delete and scan routes no longer exist.
+    const libraryUpload=await unified(new Request('https://example.test/jobs-media',{method:'PUT',headers:{authorization:'Bearer '+owner,'content-type':'image/png','x-jobs-media-action':'cms'},body:png}));
+    assert.equal(libraryUpload.status,400);
+    assert.equal((await unified(new Request('https://example.test/jobs-media?image='+candidate))).status,401);
+    assert.equal((await manage(owner,{action:'cms_delete',id:candidate,bucket:'garyjobs-r2-jobs-media',confirm:true})).status,400);
+    assert.equal((await manage(owner,{action:'scan',bucket:'garyjobs-r2-jobs-media'})).status,400);
     // Retire the previous Supabase photo, keep it on provider failure, and
     // let the existing cleanup schedule retry without touching active photos.
     const legacyId='91000000-0000-4000-8000-000000000001';
@@ -217,10 +239,15 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal(removed.status,200,await removed.clone().text());
     const permanent=(await db.query("select mode,phase from jobs_private.media_cleanup_queue where source_id=$1",[secondAvatar.version])).rows[0];
     assert.deepEqual(permanent,{mode:'permanent',phase:'done'});
-    const catalogue=await manage(administrator,{action:'catalogue',view:'inventory'});
+    // Only a protected Owner can read the report, through the function and in the database.
+    assert.equal((await manage(administrator,{action:'catalogue',view:'inventory'})).status,403);
+    await assert.rejects(()=>serviceRpc('jobs_media_catalogue',{p_actor:administrator,p_namespace:'staging-ref',p_bucket:'',p_view:'inventory',p_query:'',p_offset:0}),/jobs\.forbidden/);
+    const catalogue=await manage(owner,{action:'catalogue',view:'inventory'});
     assert.equal(catalogue.status,200,await catalogue.clone().text());
-    const report=await catalogue.json();assert.equal(report.canCleanup,false);
-    assert.equal(report.buckets.filter(row=>row.provider==='r2').length,5);
+    const report=await catalogue.json();assert.equal(report.canCleanup,true);
+    assert.deepEqual(report.buckets.map(row=>row.provider+' '+row.bucket).sort(),['r2 garyjobs-r2-candidate-cvs','r2 garyjobs-r2-deletion','r2 garyjobs-r2-profile-photos','r2 garyjobs-r2-vacancy-images',
+      'supabase gary-jobs-profile-photos','supabase jobs-cv','supabase jobs-vacancy-images']);
+    assert.deepEqual(Object.keys(report.config).sort(),['avatar','candidate','vacancy']);
     assert.equal(report.config.avatar,true);
     assert.equal((await manage(candidate,{action:'catalogue'})).status,403);
     assert.equal((await manage(administrator,{action:'cleanup',confirm:true})).status,403);
@@ -248,24 +275,19 @@ test('Jobs R2 media preserves private ownership, verified uploads, quarantine an
     assert.equal((await manage(owner,{action:'cleanup',confirm:true})).status,200);
     assert.equal(objects.has('garyjobs-r2-deletion/'+queued.deletion_key),false);
     // Shared physical buckets may contain another project's objects.
-    const ownOrphan='garyjobs-r2-jobs-media/jobs/staging-ref/cms/orphan',foreignOrphan='garyjobs-r2-jobs-media/jobs/production-ref/cms/orphan';
+    const photos='garyjobs-r2-profile-photos';
+    const ownOrphan=photos+'/jobs/staging-ref/avatars/orphan',foreignOrphan=photos+'/jobs/production-ref/avatars/orphan';
     objects.set(ownOrphan,{bytes:png,type:'image/png'});objects.set(foreignOrphan,{bytes:png,type:'image/png'});
-    const scan=await manage(administrator,{action:'scan',bucket:'garyjobs-r2-jobs-media'});
+    assert.equal((await manage(administrator,{action:'scan',bucket:photos})).status,403);
+    const scan=await manage(owner,{action:'scan',bucket:photos});
     assert.equal(scan.status,200,await scan.clone().text());assert.equal((await scan.json()).failed,undefined);
-    const review=await manage(administrator,{action:'catalogue',view:'review',bucket:'garyjobs-r2-jobs-media'});
+    const review=await manage(owner,{action:'catalogue',view:'review',bucket:photos});
     const reviewRows=(await review.json()).items.filter(row=>row.status==='unregistered');
-    assert.equal(reviewRows.length,1);
-    assert.equal((await manage(administrator,{action:'quarantine_unregistered',bucket:'garyjobs-r2-jobs-media',id:reviewRows[0].id,confirm:true})).status,403);
-    const moved=await manage(owner,{action:'quarantine_unregistered',bucket:'garyjobs-r2-jobs-media',id:reviewRows[0].id,confirm:true});
+    assert.deepEqual(reviewRows.map(row=>row.object_key),['jobs/staging-ref/avatars/orphan']);
+    assert.equal((await manage(administrator,{action:'quarantine_unregistered',bucket:photos,id:reviewRows[0].id,confirm:true})).status,403);
+    const moved=await manage(owner,{action:'quarantine_unregistered',bucket:photos,id:reviewRows[0].id,confirm:true});
     assert.equal(moved.status,200,await moved.clone().text());assert.equal((await moved.json()).processed,1);
     assert.equal(objects.has(ownOrphan),false);assert.equal(objects.has(foreignOrphan),true);
-    // CMS links in drafts and historical revisions protect explicit deletion.
-    await db.query("insert into public.jobs_cms_entries(kind,slug,data) values('employer','fixture-media-reference',$1)",[{logo_url:'https://example.test/jobs-media?image='+cm.id}]);
-    assert.equal((await manage(owner,{action:'cms_delete',id:cm.id,bucket:'garyjobs-r2-jobs-media',confirm:true})).status,409);
-    await db.query("delete from public.jobs_cms_entries where slug='fixture-media-reference'");
-    const eraseCms=await manage(owner,{action:'cms_delete',id:cm.id,bucket:'garyjobs-r2-jobs-media',confirm:true});
-    assert.equal(eraseCms.status,200,await eraseCms.clone().text());assert.equal((await eraseCms.json()).processed,1);
-    assert.equal((await unified(new Request('https://example.test/jobs-media?image='+cm.id))).status,404);
     await db.exec('set role authenticated');
     await assert.rejects(()=>db.query('select public.jobs_candidate_media_action($1,$2,$3)',[candidate,'list',{candidate_id:candidate}]),/permission denied/);
   }finally{await db.close();}
